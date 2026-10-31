@@ -18,6 +18,8 @@ import {
   CheckCircle,
   XCircle,
   FileText,
+  Bot,
+  Sparkles,
 } from 'lucide-react';
 import { DEMO_ACCOUNTS, api } from '../lib/api';
 
@@ -103,6 +105,14 @@ export default function HomePage() {
               <Stethoscope className="w-4 h-4 text-sky-400" />
               <span>Doctor Dashboard</span>
             </button>
+            <Link
+              href="/ai"
+              className="px-6 py-3 rounded-xl bg-gradient-to-r from-sky-500/20 to-indigo-500/20 hover:from-sky-500/30 hover:to-indigo-500/30 text-sky-300 hover:text-white font-semibold border border-sky-500/40 flex items-center space-x-2 transition-all hover:scale-[1.02]"
+            >
+              <Bot className="w-4 h-4 text-sky-400" />
+              <span>AI Medical Assistant</span>
+              <Sparkles className="w-3.5 h-3.5 text-amber-300" />
+            </Link>
             <button
               onClick={() => handleLaunchRole(DEMO_ACCOUNTS[4])}
               className="px-6 py-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold border border-slate-700 flex items-center space-x-2 transition-all"

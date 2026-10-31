@@ -3,7 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { ShieldCheck, UserCheck, Activity, LogOut, CheckCircle2 } from 'lucide-react';
+import { ShieldCheck, UserCheck, Activity, LogOut, Bot, Sparkles } from 'lucide-react';
 import { DEMO_ACCOUNTS, api } from '../lib/api';
 
 export default function Navbar() {
@@ -52,7 +52,7 @@ export default function Navbar() {
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="flex items-center justify-between h-16">
           {/* Logo */}
-          <Link href="/" className="flex items-center space-x-3 group">
+          <Link href="/" className="flex items-center space-x-3 group shrink-0">
             <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-sky-500 to-indigo-600 flex items-center justify-center shadow-lg shadow-sky-500/20 group-hover:scale-105 transition-transform">
               <ShieldCheck className="w-6 h-6 text-white" />
             </div>
@@ -67,7 +67,7 @@ export default function Navbar() {
           </Link>
 
           {/* Quick Persona Switcher for Demonstrations */}
-          <div className="hidden lg:flex items-center space-x-1.5 bg-slate-800/80 p-1 rounded-xl border border-slate-700/60">
+          <div className="hidden xl:flex items-center space-x-1.5 bg-slate-800/80 p-1 rounded-xl border border-slate-700/60">
             <span className="text-xs text-slate-400 px-2 font-medium">Demo Persona:</span>
             {DEMO_ACCOUNTS.map((acc) => {
               const isActive = currentUser?.role === acc.role;
@@ -88,8 +88,20 @@ export default function Navbar() {
             })}
           </div>
 
-          {/* Right Status & User info */}
+          {/* Nav Links: AI Assistant & Status */}
           <div className="flex items-center space-x-3">
+            {/* Unified AI Assistant Link */}
+            <Link
+              href="/ai"
+              className="flex items-center space-x-1.5 px-3 py-1.5 rounded-xl bg-gradient-to-r from-sky-500/10 to-indigo-500/10 border border-sky-500/30 hover:border-sky-400 text-sky-300 hover:text-white text-xs font-semibold transition-all group"
+            >
+              <Bot className="w-4 h-4 text-sky-400 group-hover:scale-110 transition-transform" />
+              <span>AI Assistant</span>
+              <span className="text-[9px] bg-sky-500/20 text-sky-300 px-1.5 py-0.2 rounded font-mono">
+                RAG
+              </span>
+            </Link>
+
             <div className="hidden md:flex items-center space-x-1.5 text-xs text-emerald-400 bg-emerald-950/60 border border-emerald-800/60 px-2.5 py-1 rounded-full">
               <Activity className="w-3.5 h-3.5 animate-pulse" />
               <span>Ledger Committed</span>
@@ -112,7 +124,7 @@ export default function Navbar() {
             ) : (
               <Link
                 href="/login"
-                className="text-xs font-semibold bg-sky-500 hover:bg-sky-400 text-white px-3.5 py-1.5 rounded-lg transition-all"
+                className="text-xs font-semibold bg-sky-500 hover:bg-sky-400 text-white px-3.5 py-1.5 rounded-lg transition-all shadow-md shadow-sky-500/20"
               >
                 Sign In
               </Link>

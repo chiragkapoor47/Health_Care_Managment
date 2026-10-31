@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import { Inter } from 'next/font/google';
 import './globals.css';
 import Navbar from '../components/Navbar';
+import FloatingAiWidget from '../components/FloatingAiWidget';
 
 const inter = Inter({ subsets: ['latin'] });
 
@@ -20,6 +21,7 @@ export default function RootLayout({
       <body className={inter.className}>
         <Navbar />
         <main className="min-h-[calc(100vh-4rem)]">{children}</main>
+        <FloatingAiWidget />
       </body>
     </html>
   );
