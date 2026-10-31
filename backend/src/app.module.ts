@@ -12,6 +12,7 @@ import { PatientsModule } from './modules/patients/patients.module';
 import { AdminModule } from './modules/admin/admin.module';
 import { AiAssistantModule } from './modules/ai-assistant/ai-assistant.module';
 import { StorageModule } from './modules/storage/storage.module';
+import { AppController } from './app.controller';
 
 @Module({
   imports: [
@@ -29,5 +30,6 @@ import { StorageModule } from './modules/storage/storage.module';
     AiAssistantModule,
     StorageModule,
   ],
+  controllers: [AppController],
 })
 export class AppModule {}

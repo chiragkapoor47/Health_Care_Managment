@@ -1,0 +1,75 @@
+# =========================================================================
+# Render Infrastructure-as-Code Blueprint
+# AegisHealth: Commercial Healthcare Blockchain & AI Assistant Platform
+# =========================================================================
+
+services:
+  # -----------------------------------------------------------------------
+  # 1. AI Clinical Assistant Microservice (FastAPI + RAG Engine)
+  # -----------------------------------------------------------------------
+  - type: web
+    name: aegishealth-ai-service
+    runtime: python
+    region: oregon
+    plan: free
+    rootDir: ai-service
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: PORT
+        value: 8000
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+
+  # -----------------------------------------------------------------------
+  # 2. Healthcare Core REST API Backend (NestJS + Prisma + Fabric Gateway)
+  # -----------------------------------------------------------------------
+  - type: web
+    name: aegishealth-backend
+    runtime: node
+    region: oregon
+    plan: free
+    rootDir: backend
+    buildCommand: npm install && npx prisma generate && npm run build
+    startCommand: npx prisma db push --accept-data-loss && npm run prisma:seed && npm run start:prod
+    healthCheckPath: /health
+    envVars:
+      # Paste your Supabase Transaction Pooler URL (Port 6543)
+      - key: DATABASE_URL
+        sync: false
+      # Paste your Supabase Direct Connection URL (Port 5432)
+      - key: DIRECT_URL
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: DOCUMENT_ENCRYPTION_SECRET
+        generateValue: true
+      # Automatically links to the AI Service web service
+      - key: AI_SERVICE_URL
+        fromService:
+          type: web
+          name: aegishealth-ai-service
+          property: host
+
+  # -----------------------------------------------------------------------
+  # 3. Next.js Web Application (Multi-Stakeholder Dashboards)
+  # -----------------------------------------------------------------------
+  - type: web
+    name: aegishealth-web
+    runtime: node
+    region: oregon
+    plan: free
+    rootDir: web
+    buildCommand: npm install && npm run build
+    startCommand: npm run start
+    healthCheckPath: /
+    envVars:
+      # Automatically links to the Backend web service
+      - key: NEXT_PUBLIC_API_URL
+        fromService:
+          type: web
+          name: aegishealth-backend
+          property: host
