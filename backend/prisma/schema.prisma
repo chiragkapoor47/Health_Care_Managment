@@ -1,0 +1,646 @@
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+enum UserRole {
+  SUPER_ADMIN
+  DOCTOR
+  PATIENT
+  LAB_STAFF
+  PHARMACIST
+}
+
+enum ApprovalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  SUSPENDED
+}
+
+enum OrgType {
+  HOSPITAL
+  CLINIC
+  DIAGNOSTIC_LAB
+  PHARMACY
+}
+
+enum Gender {
+  MALE
+  FEMALE
+  OTHER
+}
+
+enum BloodGroup {
+  A_POSITIVE
+  A_NEGATIVE
+  B_POSITIVE
+  B_NEGATIVE
+  AB_POSITIVE
+  AB_NEGATIVE
+  O_POSITIVE
+  O_NEGATIVE
+  UNKNOWN
+}
+
+enum ConsentScopeType {
+  ALL
+  PRESCRIPTIONS_ONLY
+  LABS_ONLY
+  CONSULTATIONS_ONLY
+}
+
+enum ConsentStatus {
+  ACTIVE
+  EXPIRED
+  REVOKED
+}
+
+enum PrescriptionStatus {
+  ACTIVE
+  PARTIALLY_DISPENSED
+  DISPENSED
+  CANCELLED
+  SUPERSEDED
+}
+
+enum LabOrderStatus {
+  PENDING
+  ACCEPTED
+  SAMPLE_COLLECTED
+  PROCESSING
+  COMPLETED
+  CANCELLED
+}
+
+enum BlockchainTxStatus {
+  SUBMITTED
+  COMMITTED
+  FAILED
+  REJECTED
+}
+
+model User {
+  id               String          @id @default(uuid())
+  email            String          @unique
+  passwordHash     String
+  mobileNumber     String          @unique
+  fullName         String
+  role             UserRole
+  isActive         Boolean         @default(true)
+  isVerified       Boolean         @default(false)
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
+
+  patientProfile   PatientProfile?
+  doctorProfile    DoctorProfile?
+  labProfile       LaboratoryProfile?
+  pharmacyProfile  PharmacyProfile?
+  
+  auditLogs        AccessAuditLog[]
+  sessions         AuthenticationSession[]
+  orgMemberships   OrganizationMember[]
+
+  @@index([email])
+  @@index([mobileNumber])
+  @@index([role])
+}
+
+model Organization {
+  id               String          @id @default(uuid())
+  name             String
+  orgType          OrgType
+  registrationNo   String          @unique
+  address          String
+  contactEmail     String
+  contactPhone     String
+  approvalStatus   ApprovalStatus  @default(PENDING)
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
+
+  members          OrganizationMember[]
+  labProfiles      LaboratoryProfile[]
+  pharmacyProfiles PharmacyProfile[]
+  doctorProfiles   DoctorProfile[]
+
+  @@index([registrationNo])
+  @@index([approvalStatus])
+}
+
+model OrganizationMember {
+  id             String       @id @default(uuid())
+  organizationId String
+  userId         String
+  roleInOrg      String       // e.g. "Lead Pathologist", "Chief Medical Officer", "Dispensing Pharmacist"
+  joinedAt       DateTime     @default(now())
+
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, userId])
+}
+
+model PatientProfile {
+  id               String         @id @default(uuid())
+  userId           String         @unique
+  patientIdCode    String         @unique // e.g. "PAT-2026-8941"
+  abhaId           String?        @unique
+  dateOfBirth      DateTime
+  gender           Gender
+  address          String
+  emergencyContact String
+  bloodGroup       BloodGroup     @default(UNKNOWN)
+  profilePhotoUrl  String?
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
+
+  user             User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  medicalRecords   MedicalRecord[]
+  consultations    Consultation[]
+  prescriptions    Prescription[]
+  labOrders        LabOrder[]
+  appointments     Appointment[]
+  consents         Consent[]
+  allergies        Allergy[]
+
+  @@index([patientIdCode])
+  @@index([abhaId])
+}
+
+model DoctorProfile {
+  id                   String         @id @default(uuid())
+  userId               String         @unique
+  doctorIdCode         String         @unique // e.g. "DOC-2026-1029"
+  medicalRegNo         String         @unique
+  medicalCouncil       String
+  qualification        String
+  specialization       String
+  experienceYears      Int
+  hospitalClinicName   String
+  organizationId       String?
+  approvalStatus       ApprovalStatus @default(PENDING)
+  verifiedAt           DateTime?
+  digitalSignatureUrl  String?
+  createdAt            DateTime       @default(now())
+  updatedAt            DateTime       @updatedAt
+
+  user                 User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  organization         Organization?  @relation(fields: [organizationId], references: [id])
+  consultations        Consultation[]
+  prescriptions        Prescription[]
+  labOrders            LabOrder[]
+  appointments         Appointment[]
+  consentsReceived     Consent[]
+  verificationDocs     VerificationDocument[]
+
+  @@index([medicalRegNo])
+  @@index([approvalStatus])
+}
+
+model LaboratoryProfile {
+  id               String         @id @default(uuid())
+  userId           String         @unique
+  labIdCode        String         @unique // e.g. "LAB-2026-4401"
+  labName          String
+  licenseNumber    String         @unique
+  accreditation    String?        // e.g. "NABL Accredited"
+  organizationId   String?
+  approvalStatus   ApprovalStatus @default(PENDING)
+  verifiedAt       DateTime?
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
+
+  user             User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  organization     Organization?  @relation(fields: [organizationId], references: [id])
+  testCatalog      LabTest[]
+  labOrders        LabOrder[]
+  labReports       LabReport[]
+  verificationDocs VerificationDocument[]
+
+  @@index([licenseNumber])
+  @@index([approvalStatus])
+}
+
+model PharmacyProfile {
+  id                String         @id @default(uuid())
+  userId            String         @unique
+  pharmacyIdCode    String         @unique // e.g. "PHM-2026-5502"
+  pharmacyName      String
+  drugLicenseNumber String         @unique
+  ownerName         String
+  organizationId    String?
+  approvalStatus    ApprovalStatus @default(PENDING)
+  verifiedAt        DateTime?
+  createdAt         DateTime       @default(now())
+  updatedAt         DateTime       @updatedAt
+
+  user              User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  organization      Organization?  @relation(fields: [organizationId], references: [id])
+  medicines         Medicine[]
+  dispensingRecords DispensingRecord[]
+  verificationDocs  VerificationDocument[]
+
+  @@index([drugLicenseNumber])
+  @@index([approvalStatus])
+}
+
+model VerificationDocument {
+  id             String         @id @default(uuid())
+  documentType   String         // "MEDICAL_LICENSE", "DRUG_LICENSE", "NABL_CERT"
+  documentUrl    String
+  documentHash   String         // SHA-256
+  approvalStatus ApprovalStatus @default(PENDING)
+  rejectionReason String?
+  uploadedAt     DateTime       @default(now())
+  verifiedAt     DateTime?
+
+  doctorId       String?
+  labId          String?
+  pharmacyId     String?
+
+  doctor         DoctorProfile?     @relation(fields: [doctorId], references: [id])
+  laboratory     LaboratoryProfile? @relation(fields: [labId], references: [id])
+  pharmacy       PharmacyProfile?   @relation(fields: [pharmacyId], references: [id])
+}
+
+model MedicalRecord {
+  id             String                @id @default(uuid())
+  patientId      String
+  recordType     String                // "CONSULTATION", "PRESCRIPTION", "LAB_REPORT", "MANUAL_UPLOAD"
+  title          String
+  description    String?
+  storagePath    String?               // Encrypted file path (AES-256-GCM)
+  fileMimeType   String?
+  documentHash   String                // SHA-256
+  isEncrypted    Boolean               @default(true)
+  encryptionAlgo String                @default("AES-256-GCM")
+  blockchainTxId String?
+  isBlockchainVerified Boolean         @default(false)
+  createdOrgName String
+  createdById    String
+  createdAt      DateTime              @default(now())
+  updatedAt      DateTime              @updatedAt
+
+  patient        PatientProfile        @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  versions       MedicalRecordVersion[]
+
+  @@index([patientId])
+  @@index([documentHash])
+}
+
+model MedicalRecordVersion {
+  id              String        @id @default(uuid())
+  medicalRecordId String
+  versionNumber   Int
+  documentHash    String
+  storagePath     String
+  changeSummary   String?
+  blockchainTxId  String?
+  createdAt       DateTime      @default(now())
+
+  medicalRecord   MedicalRecord @relation(fields: [medicalRecordId], references: [id], onDelete: Cascade)
+
+  @@unique([medicalRecordId, versionNumber])
+}
+
+model Consultation {
+  id              String         @id @default(uuid())
+  patientId       String
+  doctorId        String
+  appointmentId   String?        @unique
+  consultationDate DateTime      @default(now())
+  symptoms        String
+  clinicalNotes   String
+  diagnosisText   String
+  treatmentPlan   String
+  followUpDate    DateTime?
+  documentHash    String         // SHA-256 of consultation summary
+  blockchainTxId  String?
+  createdAt       DateTime       @default(now())
+
+  patient         PatientProfile @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  doctor          DoctorProfile  @relation(fields: [doctorId], references: [id])
+  diagnoses       Diagnosis[]
+  prescription    Prescription?
+
+  @@index([patientId])
+  @@index([doctorId])
+}
+
+model Diagnosis {
+  id             String       @id @default(uuid())
+  consultationId String
+  icdCode        String?      // e.g. "I10 - Essential Hypertension"
+  conditionName  String
+  severity       String       // "MILD", "MODERATE", "ACUTE", "CHRONIC"
+  diagnosedAt    DateTime     @default(now())
+
+  consultation   Consultation @relation(fields: [consultationId], references: [id], onDelete: Cascade)
+}
+
+model Allergy {
+  id             String         @id @default(uuid())
+  patientId      String
+  substance      String         // e.g. "Penicillin", "Sulfa drugs", "Peanuts"
+  reaction       String         // e.g. "Severe rash, anaphylaxis risk"
+  severity       String         // "LOW", "MEDIUM", "SEVERE"
+  recordedAt     DateTime       @default(now())
+
+  patient        PatientProfile @relation(fields: [patientId], references: [id], onDelete: Cascade)
+
+  @@index([patientId])
+}
+
+model Prescription {
+  id              String             @id @default(uuid())
+  prescriptionCode String            @unique // e.g. "RX-2026-9081"
+  patientId       String
+  doctorId        String
+  consultationId  String?            @unique
+  prescriptionDate DateTime          @default(now())
+  diagnosis       String
+  instructions    String?
+  followUpDate    DateTime?
+  qrCodeUrl       String?
+  pdfUrl          String?
+  documentHash    String             // SHA-256
+  status          PrescriptionStatus @default(ACTIVE)
+  blockchainTxId  String?
+  isBlockchainVerified Boolean       @default(false)
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+
+  patient         PatientProfile     @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  doctor          DoctorProfile      @relation(fields: [doctorId], references: [id])
+  consultation    Consultation?      @relation(fields: [consultationId], references: [id])
+  items           PrescriptionItem[]
+  dispensingRecords DispensingRecord[]
+
+  @@index([prescriptionCode])
+  @@index([documentHash])
+  @@index([patientId])
+  @@index([doctorId])
+}
+
+model PrescriptionItem {
+  id               String       @id @default(uuid())
+  prescriptionId   String
+  medicineName     String
+  dosage           String       // e.g. "500 mg"
+  frequency        String       // e.g. "1-0-1 (Twice daily after meals)"
+  durationDays     Int          // e.g. 5
+  route            String       @default("Oral")
+  specialNotes     String?
+  dispensedQuantity Int         @default(0)
+  totalQuantity    Int
+
+  prescription     Prescription @relation(fields: [prescriptionId], references: [id], onDelete: Cascade)
+}
+
+model LabTest {
+  id               String            @id @default(uuid())
+  laboratoryId     String
+  testName         String            // e.g. "Complete Blood Count (CBC)"
+  testCode         String            // e.g. "CBC-001"
+  category         String            // "Hematology", "Biochemistry", "Pathology", "Endocrinology"
+  description      String?
+  price            Decimal           @db.Decimal(10, 2)
+  sampleType       String            // "Blood (EDTA)", "Serum", "Urine", "Plasma"
+  preparationNotes String?           // "12 hours fasting required"
+  turnaroundHours  Int               @default(24)
+  createdAt        DateTime          @default(now())
+
+  laboratory       LaboratoryProfile @relation(fields: [laboratoryId], references: [id], onDelete: Cascade)
+  orders           LabOrder[]
+
+  @@unique([laboratoryId, testCode])
+}
+
+model LabOrder {
+  id               String         @id @default(uuid())
+  orderCode        String         @unique // e.g. "LBO-2026-3021"
+  patientId        String
+  doctorId         String
+  laboratoryId     String
+  testId           String
+  clinicalNotes    String?
+  status           LabOrderStatus @default(PENDING)
+  rejectionReason  String?
+  orderedAt        DateTime       @default(now())
+  sampleCollectedAt DateTime?
+  completedAt      DateTime?
+
+  patient          PatientProfile    @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  doctor           DoctorProfile     @relation(fields: [doctorId], references: [id])
+  laboratory       LaboratoryProfile @relation(fields: [laboratoryId], references: [id])
+  test             LabTest           @relation(fields: [testId], references: [id])
+  report           LabReport?
+
+  @@index([orderCode])
+  @@index([patientId])
+  @@index([laboratoryId])
+  @@index([status])
+}
+
+model LabReport {
+  id               String         @id @default(uuid())
+  reportCode       String         @unique // e.g. "LBR-2026-7789"
+  labOrderId       String         @unique
+  laboratoryId     String
+  reportDate       DateTime       @default(now())
+  overallRemark    String?
+  documentHash     String         // SHA-256 of canonical report JSON/PDF
+  qrCodeUrl        String?
+  pdfUrl           String?
+  blockchainTxId   String?
+  isBlockchainVerified Boolean     @default(false)
+  createdAt        DateTime       @default(now())
+
+  labOrder         LabOrder          @relation(fields: [labOrderId], references: [id], onDelete: Cascade)
+  laboratory       LaboratoryProfile @relation(fields: [laboratoryId], references: [id])
+  results          LabResult[]
+
+  @@index([reportCode])
+  @@index([documentHash])
+}
+
+model LabResult {
+  id               String    @id @default(uuid())
+  labReportId      String
+  parameterName    String    // e.g. "Hemoglobin", "Platelet Count", "Fasting Glucose"
+  measuredValue    String    // e.g. "14.2"
+  unit             String    // e.g. "g/dL", "mg/dL", "/mcL"
+  referenceRange   String    // e.g. "13.5 - 17.5"
+  isAbnormal       Boolean   @default(false)
+  flag             String?   // "NORMAL", "HIGH", "CRITICAL_HIGH", "LOW"
+
+  labReport        LabReport @relation(fields: [labReportId], references: [id], onDelete: Cascade)
+}
+
+model Medicine {
+  id               String         @id @default(uuid())
+  pharmacyId       String
+  name             String         // "Augmentin 625 Duo"
+  genericName      String         // "Amoxicillin and Potassium Clavulanate"
+  brand            String         // "GSK"
+  manufacturer     String
+  composition      String
+  strength         String         // "625 mg"
+  dosageForm       String         // "Tablet", "Syrup", "Injection", "Capsule"
+  unitPrice        Decimal        @db.Decimal(10, 2)
+  stockQuantity    Int            @default(0)
+  reorderLevel     Int            @default(15)
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
+
+  pharmacy         PharmacyProfile @relation(fields: [pharmacyId], references: [id], onDelete: Cascade)
+  batches          MedicineBatch[]
+
+  @@index([name])
+  @@index([genericName])
+}
+
+model MedicineBatch {
+  id               String       @id @default(uuid())
+  medicineId       String
+  batchNumber      String
+  quantity         Int
+  expiryDate       DateTime
+  mfgDate          DateTime
+  mrp              Decimal      @db.Decimal(10, 2)
+  createdAt        DateTime     @default(now())
+
+  medicine         Medicine     @relation(fields: [medicineId], references: [id], onDelete: Cascade)
+  dispensedItems   DispensingItem[]
+
+  @@unique([medicineId, batchNumber])
+  @@index([expiryDate])
+}
+
+model DispensingRecord {
+  id               String         @id @default(uuid())
+  dispensingCode   String         @unique // e.g. "DSP-2026-6611"
+  prescriptionId   String
+  pharmacyId       String
+  dispensedAt      DateTime       @default(now())
+  pharmacistName   String
+  receiptUrl       String?
+  documentHash     String         // SHA-256 of dispensing details
+  blockchainTxId   String?
+  isBlockchainVerified Boolean     @default(false)
+
+  prescription     Prescription   @relation(fields: [prescriptionId], references: [id])
+  pharmacy         PharmacyProfile @relation(fields: [pharmacyId], references: [id])
+  items            DispensingItem[]
+
+  @@index([dispensingCode])
+}
+
+model DispensingItem {
+  id                 String           @id @default(uuid())
+  dispensingRecordId String
+  batchId            String
+  quantityDispensed  Int
+  unitPrice          Decimal          @db.Decimal(10, 2)
+  totalPrice         Decimal          @db.Decimal(10, 2)
+
+  dispensingRecord   DispensingRecord @relation(fields: [dispensingRecordId], references: [id], onDelete: Cascade)
+  batch              MedicineBatch    @relation(fields: [batchId], references: [id])
+}
+
+model Appointment {
+  id               String         @id @default(uuid())
+  patientId        String
+  doctorId         String
+  scheduledDate    DateTime
+  slotTime         String         // e.g. "10:30 AM"
+  reason           String?
+  status           String         @default("SCHEDULED") // "SCHEDULED", "COMPLETED", "CANCELLED"
+  createdAt        DateTime       @default(now())
+
+  patient          PatientProfile @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  doctor           DoctorProfile  @relation(fields: [doctorId], references: [id])
+
+  @@index([patientId])
+  @@index([doctorId])
+  @@index([scheduledDate])
+}
+
+model Consent {
+  id               String           @id @default(uuid())
+  patientId        String
+  doctorId         String
+  scope            ConsentScopeType @default(ALL)
+  validFrom        DateTime         @default(now())
+  validUntil       DateTime
+  status           ConsentStatus    @default(ACTIVE)
+  blockchainTxId   String?
+  revokedAt        DateTime?
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
+
+  patient          PatientProfile   @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  doctor           DoctorProfile    @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+
+  @@index([patientId])
+  @@index([doctorId])
+  @@index([status])
+}
+
+model AccessAuditLog {
+  id             String    @id @default(uuid())
+  userId         String
+  userRole       UserRole
+  patientId      String?
+  resourceType   String    // "CONSULTATION", "PRESCRIPTION", "LAB_REPORT", "AI_CHAT"
+  resourceId     String?
+  action         String    // "VIEW", "DOWNLOAD", "VERIFY", "CONSENT_GRANT", "CONSENT_REVOKE"
+  ipAddress      String?
+  userAgent      String?
+  blockchainTxId String?
+  timestamp      DateTime  @default(now())
+
+  user           User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([patientId])
+  @@index([timestamp])
+}
+
+model BlockchainTransaction {
+  id               String             @id @default(uuid())
+  txHash           String             @unique
+  functionName     String             // e.g. "RegisterPrescription", "VerifyLabReport"
+  entityType       String             // "PRESCRIPTION", "LAB_REPORT", "CONSENT", "DISPENSING"
+  entityId         String
+  documentHash     String
+  status           BlockchainTxStatus @default(COMMITTED)
+  blockNumber      Int?
+  payloadJson      String             @db.Text
+  errorMessage     String?
+  createdAt        DateTime           @default(now())
+
+  @@index([txHash])
+  @@index([entityId])
+  @@index([documentHash])
+}
+
+model AuthenticationSession {
+  id           String    @id @default(uuid())
+  userId       String
+  tokenHash    String
+  expiresAt    DateTime
+  ipAddress    String?
+  userAgent    String?
+  isRevoked    Boolean   @default(false)
+  createdAt    DateTime  @default(now())
+
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}

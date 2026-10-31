@@ -1,0 +1,39 @@
+{
+  "name": "healthcare-network-hospital",
+  "version": "1.0.0",
+  "client": {
+    "organization": "HospitalMSP",
+    "connection": {
+      "timeout": {
+        "peer": {
+          "endorser": "300"
+        }
+      }
+    }
+  },
+  "organizations": {
+    "HospitalMSP": {
+      "mspid": "HospitalMSP",
+      "peers": ["peer0.hospital.healthcare.com"]
+    },
+    "LabMSP": {
+      "mspid": "LabMSP",
+      "peers": ["peer0.lab.healthcare.com"]
+    },
+    "PharmacyMSP": {
+      "mspid": "PharmacyMSP",
+      "peers": ["peer0.pharmacy.healthcare.com"]
+    }
+  },
+  "peers": {
+    "peer0.hospital.healthcare.com": {
+      "url": "grpc://localhost:7051"
+    },
+    "peer0.lab.healthcare.com": {
+      "url": "grpc://localhost:8051"
+    },
+    "peer0.pharmacy.healthcare.com": {
+      "url": "grpc://localhost:9051"
+    }
+  }
+}

@@ -1,0 +1,32 @@
+# Dependencies
+node_modules/
+*/node_modules/
+__pycache__/
+*/__pycache__/
+*.pyc
+
+# Production Builds
+dist/
+*/dist/
+.next/
+*/.next/
+build/
+*/build/
+out/
+*/out/
+
+# Mobile Builds
+.expo/
+*/.expo/
+android/app/build/
+ios/build/
+
+# Uploads & Runtime storage
+uploads/
+*/uploads/
+*.log
+
+# OS Metadata
+.DS_Store
+Thumbs.db
+desktop.ini

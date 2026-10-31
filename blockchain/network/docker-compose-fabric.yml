@@ -1,0 +1,93 @@
+version: '3.8'
+
+networks:
+  healthcare-fabric:
+    name: healthcare-fabric
+
+volumes:
+  orderer.healthcare.com:
+  peer0.hospital.healthcare.com:
+  peer0.lab.healthcare.com:
+  peer0.pharmacy.healthcare.com:
+
+services:
+  orderer.healthcare.com:
+    image: hyperledger/fabric-orderer:2.5
+    container_name: orderer.healthcare.com
+    environment:
+      - FABRIC_LOGGING_SPEC=INFO
+      - ORDERER_GENERAL_LISTENADDRESS=0.0.0.0
+      - ORDERER_GENERAL_LISTENPORT=7050
+      - ORDERER_GENERAL_LOCALMSPID=OrdererMSP
+      - ORDERER_GENERAL_LOCALMSPDIR=/var/hyperledger/orderer/msp
+      - ORDERER_GENERAL_TLS_ENABLED=false
+    working_dir: /opt/gopath/src/github.com/hyperledger/fabric
+    command: orderer
+    ports:
+      - "7050:7050"
+    networks:
+      - healthcare-fabric
+
+  peer0.hospital.healthcare.com:
+    image: hyperledger/fabric-peer:2.5
+    container_name: peer0.hospital.healthcare.com
+    environment:
+      - CORE_VM_ENDPOINT=unix:///var/run/docker.sock
+      - CORE_VM_DOCKER_HOSTCONFIG_NETWORKMODE=healthcare-fabric
+      - FABRIC_LOGGING_SPEC=INFO
+      - CORE_PEER_TLS_ENABLED=false
+      - CORE_PEER_PROFILE_ENABLED=false
+      - CORE_PEER_ID=peer0.hospital.healthcare.com
+      - CORE_PEER_ADDRESS=peer0.hospital.healthcare.com:7051
+      - CORE_PEER_LISTENADDRESS=0.0.0.0:7051
+      - CORE_PEER_CHAINCODEADDRESS=peer0.hospital.healthcare.com:7052
+      - CORE_PEER_CHAINCODELISTENADDRESS=0.0.0.0:7052
+      - CORE_PEER_LOCALMSPID=HospitalMSP
+    working_dir: /opt/gopath/src/github.com/hyperledger/fabric/peer
+    command: peer node start
+    ports:
+      - "7051:7051"
+    networks:
+      - healthcare-fabric
+
+  peer0.lab.healthcare.com:
+    image: hyperledger/fabric-peer:2.5
+    container_name: peer0.lab.healthcare.com
+    environment:
+      - CORE_VM_ENDPOINT=unix:///var/run/docker.sock
+      - CORE_VM_DOCKER_HOSTCONFIG_NETWORKMODE=healthcare-fabric
+      - FABRIC_LOGGING_SPEC=INFO
+      - CORE_PEER_TLS_ENABLED=false
+      - CORE_PEER_ID=peer0.lab.healthcare.com
+      - CORE_PEER_ADDRESS=peer0.lab.healthcare.com:8051
+      - CORE_PEER_LISTENADDRESS=0.0.0.0:8051
+      - CORE_PEER_CHAINCODEADDRESS=peer0.lab.healthcare.com:8052
+      - CORE_PEER_CHAINCODELISTENADDRESS=0.0.0.0:8052
+      - CORE_PEER_LOCALMSPID=LabMSP
+    working_dir: /opt/gopath/src/github.com/hyperledger/fabric/peer
+    command: peer node start
+    ports:
+      - "8051:8051"
+    networks:
+      - healthcare-fabric
+
+  peer0.pharmacy.healthcare.com:
+    image: hyperledger/fabric-peer:2.5
+    container_name: peer0.pharmacy.healthcare.com
+    environment:
+      - CORE_VM_ENDPOINT=unix:///var/run/docker.sock
+      - CORE_VM_DOCKER_HOSTCONFIG_NETWORKMODE=healthcare-fabric
+      - FABRIC_LOGGING_SPEC=INFO
+      - CORE_PEER_TLS_ENABLED=false
+      - CORE_PEER_ID=peer0.pharmacy.healthcare.com
+      - CORE_PEER_ADDRESS=peer0.pharmacy.healthcare.com:9051
+      - CORE_PEER_LISTENADDRESS=0.0.0.0:9051
+      - CORE_PEER_CHAINCODEADDRESS=peer0.pharmacy.healthcare.com:9052
+      - CORE_PEER_CHAINCODELISTENADDRESS=0.0.0.0:9052
+      - CORE_PEER_LOCALMSPID=PharmacyMSP
+    working_dir: /opt/gopath/src/github.com/hyperledger/fabric/peer
+    command: peer node start
+    ports:
+      - "9051:9051"
+    networks:
+      - healthcare-fabric

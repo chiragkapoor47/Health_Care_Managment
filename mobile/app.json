@@ -1,0 +1,26 @@
+{
+  "expo": {
+    "name": "AegisHealth Patient",
+    "slug": "aegishealth-patient",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "dark",
+    "splash": {
+      "resizeMode": "contain",
+      "backgroundColor": "#020617"
+    },
+    "ios": {
+      "supportsTablet": true
+    },
+    "android": {
+      "adaptiveIcon": {
+        "backgroundColor": "#020617"
+      },
+      "package": "com.aegishealth.patient"
+    },
+    "web": {
+      "favicon": "./assets/favicon.png"
+    }
+  }
+}

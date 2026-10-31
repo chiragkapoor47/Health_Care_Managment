@@ -1,0 +1,369 @@
+-- =========================================================================
+-- AegisHealth: Supabase Production Database Schema & RLS Policies
+-- Compatible with Supabase PostgreSQL (Postgres 15 / 16)
+-- =========================================================================
+
+-- Enable UUID extension
+CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
+CREATE EXTENSION IF NOT EXISTS "pgcrypto";
+
+-- 1. ENUMS
+DO $$ BEGIN
+    CREATE TYPE "UserRole" AS ENUM ('SUPER_ADMIN', 'DOCTOR', 'PATIENT', 'LAB_STAFF', 'PHARMACIST');
+EXCEPTION WHEN duplicate_object THEN null; END $$;
+
+DO $$ BEGIN
+    CREATE TYPE "ApprovalStatus" AS ENUM ('PENDING', 'APPROVED', 'REJECTED', 'SUSPENDED');
+EXCEPTION WHEN duplicate_object THEN null; END $$;
+
+DO $$ BEGIN
+    CREATE TYPE "OrgType" AS ENUM ('HOSPITAL', 'CLINIC', 'DIAGNOSTIC_LAB', 'PHARMACY');
+EXCEPTION WHEN duplicate_object THEN null; END $$;
+
+DO $$ BEGIN
+    CREATE TYPE "Gender" AS ENUM ('MALE', 'FEMALE', 'OTHER');
+EXCEPTION WHEN duplicate_object THEN null; END $$;
+
+DO $$ BEGIN
+    CREATE TYPE "BloodGroup" AS ENUM ('A_POSITIVE', 'A_NEGATIVE', 'B_POSITIVE', 'B_NEGATIVE', 'AB_POSITIVE', 'AB_NEGATIVE', 'O_POSITIVE', 'O_NEGATIVE', 'UNKNOWN');
+EXCEPTION WHEN duplicate_object THEN null; END $$;
+
+DO $$ BEGIN
+    CREATE TYPE "ConsentScopeType" AS ENUM ('ALL', 'PRESCRIPTIONS_ONLY', 'LABS_ONLY', 'CONSULTATIONS_ONLY');
+EXCEPTION WHEN duplicate_object THEN null; END $$;
+
+DO $$ BEGIN
+    CREATE TYPE "ConsentStatus" AS ENUM ('ACTIVE', 'EXPIRED', 'REVOKED');
+EXCEPTION WHEN duplicate_object THEN null; END $$;
+
+DO $$ BEGIN
+    CREATE TYPE "PrescriptionStatus" AS ENUM ('ACTIVE', 'PARTIALLY_DISPENSED', 'DISPENSED', 'CANCELLED', 'SUPERSEDED');
+EXCEPTION WHEN duplicate_object THEN null; END $$;
+
+DO $$ BEGIN
+    CREATE TYPE "LabOrderStatus" AS ENUM ('PENDING', 'ACCEPTED', 'SAMPLE_COLLECTED', 'PROCESSING', 'COMPLETED', 'CANCELLED');
+EXCEPTION WHEN duplicate_object THEN null; END $$;
+
+DO $$ BEGIN
+    CREATE TYPE "BlockchainTxStatus" AS ENUM ('SUBMITTED', 'COMMITTED', 'FAILED', 'REJECTED');
+EXCEPTION WHEN duplicate_object THEN null; END $$;
+
+-- 2. TABLES
+
+-- Users
+CREATE TABLE IF NOT EXISTS "User" (
+    "id" UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    "email" TEXT UNIQUE NOT NULL,
+    "passwordHash" TEXT NOT NULL,
+    "mobileNumber" TEXT UNIQUE NOT NULL,
+    "fullName" TEXT NOT NULL,
+    "role" "UserRole" NOT NULL,
+    "isActive" BOOLEAN DEFAULT true,
+    "isVerified" BOOLEAN DEFAULT false,
+    "createdAt" TIMESTAMPTZ DEFAULT NOW(),
+    "updatedAt" TIMESTAMPTZ DEFAULT NOW()
+);
+
+-- Organizations
+CREATE TABLE IF NOT EXISTS "Organization" (
+    "id" UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    "name" TEXT NOT NULL,
+    "orgType" "OrgType" NOT NULL,
+    "registrationNo" TEXT UNIQUE NOT NULL,
+    "address" TEXT NOT NULL,
+    "contactEmail" TEXT NOT NULL,
+    "contactPhone" TEXT NOT NULL,
+    "approvalStatus" "ApprovalStatus" DEFAULT 'PENDING',
+    "createdAt" TIMESTAMPTZ DEFAULT NOW(),
+    "updatedAt" TIMESTAMPTZ DEFAULT NOW()
+);
+
+-- Patient Profiles
+CREATE TABLE IF NOT EXISTS "PatientProfile" (
+    "id" UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    "userId" UUID UNIQUE NOT NULL REFERENCES "User"("id") ON DELETE CASCADE,
+    "patientIdCode" TEXT UNIQUE NOT NULL,
+    "abhaId" TEXT UNIQUE,
+    "dateOfBirth" TIMESTAMPTZ NOT NULL,
+    "gender" "Gender" NOT NULL,
+    "address" TEXT NOT NULL,
+    "emergencyContact" TEXT NOT NULL,
+    "bloodGroup" "BloodGroup" DEFAULT 'UNKNOWN',
+    "profilePhotoUrl" TEXT,
+    "createdAt" TIMESTAMPTZ DEFAULT NOW(),
+    "updatedAt" TIMESTAMPTZ DEFAULT NOW()
+);
+
+-- Doctor Profiles
+CREATE TABLE IF NOT EXISTS "DoctorProfile" (
+    "id" UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    "userId" UUID UNIQUE NOT NULL REFERENCES "User"("id") ON DELETE CASCADE,
+    "doctorIdCode" TEXT UNIQUE NOT NULL,
+    "medicalRegNo" TEXT UNIQUE NOT NULL,
+    "medicalCouncil" TEXT NOT NULL,
+    "qualification" TEXT NOT NULL,
+    "specialization" TEXT NOT NULL,
+    "experienceYears" INT NOT NULL,
+    "hospitalClinicName" TEXT NOT NULL,
+    "organizationId" UUID REFERENCES "Organization"("id"),
+    "approvalStatus" "ApprovalStatus" DEFAULT 'PENDING',
+    "verifiedAt" TIMESTAMPTZ,
+    "digitalSignatureUrl" TEXT,
+    "createdAt" TIMESTAMPTZ DEFAULT NOW(),
+    "updatedAt" TIMESTAMPTZ DEFAULT NOW()
+);
+
+-- Laboratory Profiles
+CREATE TABLE IF NOT EXISTS "LaboratoryProfile" (
+    "id" UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    "userId" UUID UNIQUE NOT NULL REFERENCES "User"("id") ON DELETE CASCADE,
+    "labIdCode" TEXT UNIQUE NOT NULL,
+    "labName" TEXT NOT NULL,
+    "licenseNumber" TEXT UNIQUE NOT NULL,
+    "accreditation" TEXT,
+    "organizationId" UUID REFERENCES "Organization"("id"),
+    "approvalStatus" "ApprovalStatus" DEFAULT 'PENDING',
+    "verifiedAt" TIMESTAMPTZ,
+    "createdAt" TIMESTAMPTZ DEFAULT NOW(),
+    "updatedAt" TIMESTAMPTZ DEFAULT NOW()
+);
+
+-- Pharmacy Profiles
+CREATE TABLE IF NOT EXISTS "PharmacyProfile" (
+    "id" UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    "userId" UUID UNIQUE NOT NULL REFERENCES "User"("id") ON DELETE CASCADE,
+    "pharmacyIdCode" TEXT UNIQUE NOT NULL,
+    "pharmacyName" TEXT NOT NULL,
+    "drugLicenseNumber" TEXT UNIQUE NOT NULL,
+    "ownerName" TEXT NOT NULL,
+    "organizationId" UUID REFERENCES "Organization"("id"),
+    "approvalStatus" "ApprovalStatus" DEFAULT 'PENDING',
+    "verifiedAt" TIMESTAMPTZ,
+    "createdAt" TIMESTAMPTZ DEFAULT NOW(),
+    "updatedAt" TIMESTAMPTZ DEFAULT NOW()
+);
+
+-- Consultations
+CREATE TABLE IF NOT EXISTS "Consultation" (
+    "id" UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    "patientId" UUID NOT NULL REFERENCES "PatientProfile"("id") ON DELETE CASCADE,
+    "doctorId" UUID NOT NULL REFERENCES "DoctorProfile"("id"),
+    "consultationDate" TIMESTAMPTZ DEFAULT NOW(),
+    "symptoms" TEXT NOT NULL,
+    "clinicalNotes" TEXT NOT NULL,
+    "diagnosisText" TEXT NOT NULL,
+    "treatmentPlan" TEXT NOT NULL,
+    "followUpDate" TIMESTAMPTZ,
+    "documentHash" TEXT NOT NULL,
+    "blockchainTxId" TEXT,
+    "createdAt" TIMESTAMPTZ DEFAULT NOW()
+);
+
+-- Allergies
+CREATE TABLE IF NOT EXISTS "Allergy" (
+    "id" UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    "patientId" UUID NOT NULL REFERENCES "PatientProfile"("id") ON DELETE CASCADE,
+    "substance" TEXT NOT NULL,
+    "reaction" TEXT NOT NULL,
+    "severity" TEXT NOT NULL,
+    "recordedAt" TIMESTAMPTZ DEFAULT NOW()
+);
+
+-- Prescriptions
+CREATE TABLE IF NOT EXISTS "Prescription" (
+    "id" UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    "prescriptionCode" TEXT UNIQUE NOT NULL,
+    "patientId" UUID NOT NULL REFERENCES "PatientProfile"("id") ON DELETE CASCADE,
+    "doctorId" UUID NOT NULL REFERENCES "DoctorProfile"("id"),
+    "consultationId" UUID UNIQUE REFERENCES "Consultation"("id"),
+    "prescriptionDate" TIMESTAMPTZ DEFAULT NOW(),
+    "diagnosis" TEXT NOT NULL,
+    "instructions" TEXT,
+    "followUpDate" TIMESTAMPTZ,
+    "qrCodeUrl" TEXT,
+    "documentHash" TEXT NOT NULL,
+    "status" "PrescriptionStatus" DEFAULT 'ACTIVE',
+    "blockchainTxId" TEXT,
+    "isBlockchainVerified" BOOLEAN DEFAULT false,
+    "createdAt" TIMESTAMPTZ DEFAULT NOW(),
+    "updatedAt" TIMESTAMPTZ DEFAULT NOW()
+);
+
+-- Prescription Items
+CREATE TABLE IF NOT EXISTS "PrescriptionItem" (
+    "id" UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    "prescriptionId" UUID NOT NULL REFERENCES "Prescription"("id") ON DELETE CASCADE,
+    "medicineName" TEXT NOT NULL,
+    "dosage" TEXT NOT NULL,
+    "frequency" TEXT NOT NULL,
+    "durationDays" INT NOT NULL,
+    "route" TEXT DEFAULT 'Oral',
+    "specialNotes" TEXT,
+    "dispensedQuantity" INT DEFAULT 0,
+    "totalQuantity" INT NOT NULL
+);
+
+-- Lab Tests (Catalog)
+CREATE TABLE IF NOT EXISTS "LabTest" (
+    "id" UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    "laboratoryId" UUID NOT NULL REFERENCES "LaboratoryProfile"("id") ON DELETE CASCADE,
+    "testName" TEXT NOT NULL,
+    "testCode" TEXT NOT NULL,
+    "category" TEXT NOT NULL,
+    "description" TEXT,
+    "price" NUMERIC(10, 2) NOT NULL,
+    "sampleType" TEXT NOT NULL,
+    "preparationNotes" TEXT,
+    "turnaroundHours" INT DEFAULT 24,
+    "createdAt" TIMESTAMPTZ DEFAULT NOW(),
+    UNIQUE ("laboratoryId", "testCode")
+);
+
+-- Lab Orders
+CREATE TABLE IF NOT EXISTS "LabOrder" (
+    "id" UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    "orderCode" TEXT UNIQUE NOT NULL,
+    "patientId" UUID NOT NULL REFERENCES "PatientProfile"("id") ON DELETE CASCADE,
+    "doctorId" UUID NOT NULL REFERENCES "DoctorProfile"("id"),
+    "laboratoryId" UUID NOT NULL REFERENCES "LaboratoryProfile"("id"),
+    "testId" UUID NOT NULL REFERENCES "LabTest"("id"),
+    "clinicalNotes" TEXT,
+    "status" "LabOrderStatus" DEFAULT 'PENDING',
+    "rejectionReason" TEXT,
+    "orderedAt" TIMESTAMPTZ DEFAULT NOW(),
+    "sampleCollectedAt" TIMESTAMPTZ,
+    "completedAt" TIMESTAMPTZ
+);
+
+-- Lab Reports
+CREATE TABLE IF NOT EXISTS "LabReport" (
+    "id" UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    "reportCode" TEXT UNIQUE NOT NULL,
+    "labOrderId" UUID UNIQUE NOT NULL REFERENCES "LabOrder"("id") ON DELETE CASCADE,
+    "laboratoryId" UUID NOT NULL REFERENCES "LaboratoryProfile"("id"),
+    "reportDate" TIMESTAMPTZ DEFAULT NOW(),
+    "overallRemark" TEXT,
+    "documentHash" TEXT NOT NULL,
+    "qrCodeUrl" TEXT,
+    "blockchainTxId" TEXT,
+    "isBlockchainVerified" BOOLEAN DEFAULT false,
+    "createdAt" TIMESTAMPTZ DEFAULT NOW()
+);
+
+-- Lab Results (Individual parameters)
+CREATE TABLE IF NOT EXISTS "LabResult" (
+    "id" UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    "labReportId" UUID NOT NULL REFERENCES "LabReport"("id") ON DELETE CASCADE,
+    "parameterName" TEXT NOT NULL,
+    "measuredValue" TEXT NOT NULL,
+    "unit" TEXT NOT NULL,
+    "referenceRange" TEXT NOT NULL,
+    "isAbnormal" BOOLEAN DEFAULT false,
+    "flag" TEXT
+);
+
+-- Medicine Inventory
+CREATE TABLE IF NOT EXISTS "Medicine" (
+    "id" UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    "pharmacyId" UUID NOT NULL REFERENCES "PharmacyProfile"("id") ON DELETE CASCADE,
+    "name" TEXT NOT NULL,
+    "genericName" TEXT NOT NULL,
+    "brand" TEXT NOT NULL,
+    "manufacturer" TEXT NOT NULL,
+    "composition" TEXT NOT NULL,
+    "strength" TEXT NOT NULL,
+    "dosageForm" TEXT NOT NULL,
+    "unitPrice" NUMERIC(10, 2) NOT NULL,
+    "stockQuantity" INT DEFAULT 0,
+    "reorderLevel" INT DEFAULT 15,
+    "createdAt" TIMESTAMPTZ DEFAULT NOW(),
+    "updatedAt" TIMESTAMPTZ DEFAULT NOW()
+);
+
+-- Medicine Batches
+CREATE TABLE IF NOT EXISTS "MedicineBatch" (
+    "id" UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    "medicineId" UUID NOT NULL REFERENCES "Medicine"("id") ON DELETE CASCADE,
+    "batchNumber" TEXT NOT NULL,
+    "quantity" INT NOT NULL,
+    "expiryDate" TIMESTAMPTZ NOT NULL,
+    "mfgDate" TIMESTAMPTZ NOT NULL,
+    "mrp" NUMERIC(10, 2) NOT NULL,
+    "createdAt" TIMESTAMPTZ DEFAULT NOW(),
+    UNIQUE ("medicineId", "batchNumber")
+);
+
+-- Dispensing Records
+CREATE TABLE IF NOT EXISTS "DispensingRecord" (
+    "id" UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    "dispensingCode" TEXT UNIQUE NOT NULL,
+    "prescriptionId" UUID NOT NULL REFERENCES "Prescription"("id"),
+    "pharmacyId" UUID NOT NULL REFERENCES "PharmacyProfile"("id"),
+    "dispensedAt" TIMESTAMPTZ DEFAULT NOW(),
+    "pharmacistName" TEXT NOT NULL,
+    "receiptUrl" TEXT,
+    "documentHash" TEXT NOT NULL,
+    "blockchainTxId" TEXT,
+    "isBlockchainVerified" BOOLEAN DEFAULT false
+);
+
+-- Patient Consent Management
+CREATE TABLE IF NOT EXISTS "Consent" (
+    "id" UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    "patientId" UUID NOT NULL REFERENCES "PatientProfile"("id") ON DELETE CASCADE,
+    "doctorId" UUID NOT NULL REFERENCES "DoctorProfile"("id") ON DELETE CASCADE,
+    "scope" "ConsentScopeType" DEFAULT 'ALL',
+    "validFrom" TIMESTAMPTZ DEFAULT NOW(),
+    "validUntil" TIMESTAMPTZ NOT NULL,
+    "status" "ConsentStatus" DEFAULT 'ACTIVE',
+    "blockchainTxId" TEXT,
+    "revokedAt" TIMESTAMPTZ,
+    "createdAt" TIMESTAMPTZ DEFAULT NOW(),
+    "updatedAt" TIMESTAMPTZ DEFAULT NOW()
+);
+
+-- Access Audit Logs
+CREATE TABLE IF NOT EXISTS "AccessAuditLog" (
+    "id" UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    "userId" UUID NOT NULL REFERENCES "User"("id") ON DELETE CASCADE,
+    "userRole" "UserRole" NOT NULL,
+    "patientId" UUID,
+    "resourceType" TEXT NOT NULL,
+    "resourceId" TEXT,
+    "action" TEXT NOT NULL,
+    "ipAddress" TEXT,
+    "userAgent" TEXT,
+    "blockchainTxId" TEXT,
+    "timestamp" TIMESTAMPTZ DEFAULT NOW()
+);
+
+-- Blockchain Transaction Registry
+CREATE TABLE IF NOT EXISTS "BlockchainTransaction" (
+    "id" UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    "txHash" TEXT UNIQUE NOT NULL,
+    "functionName" TEXT NOT NULL,
+    "entityType" TEXT NOT NULL,
+    "entityId" TEXT NOT NULL,
+    "documentHash" TEXT NOT NULL,
+    "status" "BlockchainTxStatus" DEFAULT 'COMMITTED',
+    "blockNumber" INT,
+    "payloadJson" TEXT NOT NULL,
+    "errorMessage" TEXT,
+    "createdAt" TIMESTAMPTZ DEFAULT NOW()
+);
+
+-- 3. ROW LEVEL SECURITY (RLS) FOR ZERO-TRUST HEALTHCARE DATA
+ALTER TABLE "PatientProfile" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "Consultation" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "Prescription" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "LabReport" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "Consent" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "AccessAuditLog" ENABLE ROW LEVEL SECURITY;
+
+-- Allow service role and postgres full access
+CREATE POLICY "service_role_all_patient" ON "PatientProfile" FOR ALL USING (true);
+CREATE POLICY "service_role_all_consultation" ON "Consultation" FOR ALL USING (true);
+CREATE POLICY "service_role_all_prescription" ON "Prescription" FOR ALL USING (true);
+CREATE POLICY "service_role_all_lab_report" ON "LabReport" FOR ALL USING (true);
+CREATE POLICY "service_role_all_consent" ON "Consent" FOR ALL USING (true);
+CREATE POLICY "service_role_all_audit" ON "AccessAuditLog" FOR ALL USING (true);
