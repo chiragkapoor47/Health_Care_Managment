@@ -18,42 +18,42 @@ export class AuthController {
   // --- DIFFERENT AUTHENTICATION FOR DIFFERENT USERS ---
 
   /**
-   * 1. Patient Auth: Mobile Number + OTP Login
+   * 1. Patient Auth: Patient ID / Mobile Number / ABHA ID + OTP Login
    */
   @Post('patient/otp-login')
-  async patientOtpLogin(@Body() body: { mobileNumber: string; otp: string; abhaId?: string }) {
+  async patientOtpLogin(@Body() body: { identifier?: string; mobileNumber?: string; otp: string; abhaId?: string }) {
     return this.authService.loginPatientWithOtp(body);
   }
 
   /**
-   * 2. Doctor Auth: Medical Council Registration Number + Password + 2FA PIN
+   * 2. Doctor Auth: Doctor ID / Medical Council Reg No + Password + 2FA PIN
    */
   @Post('doctor/login')
-  async doctorLogin(@Body() body: { medicalRegNo: string; password: string; twoFactorPin?: string }) {
+  async doctorLogin(@Body() body: { identifier?: string; medicalRegNo?: string; password: string; twoFactorPin?: string }) {
     return this.authService.loginDoctorWithRegNo(body);
   }
 
   /**
-   * 3. Lab Staff Auth: Lab License Number + Email + Password
+   * 3. Lab Staff Auth: Lab ID / Lab License Number + Password
    */
   @Post('lab/login')
-  async labLogin(@Body() body: { licenseNumber: string; email: string; password: string }) {
+  async labLogin(@Body() body: { identifier?: string; licenseNumber?: string; email?: string; password: string }) {
     return this.authService.loginLabWithLicense(body);
   }
 
   /**
-   * 4. Pharmacist Auth: Drug License Number + Email + Password
+   * 4. Pharmacist Auth: Pharmacy ID / Drug License Number + Password
    */
   @Post('pharmacy/login')
-  async pharmacyLogin(@Body() body: { drugLicenseNumber: string; email: string; password: string }) {
+  async pharmacyLogin(@Body() body: { identifier?: string; drugLicenseNumber?: string; email?: string; password: string }) {
     return this.authService.loginPharmacyWithDrugLicense(body);
   }
 
   /**
-   * 5. Super Admin Auth: Email + Password + MFA Security Code
+   * 5. Super Admin Auth: Admin ID / Master Email + Password + MFA Security Code
    */
   @Post('admin/login')
-  async adminLogin(@Body() body: { email: string; password: string; mfaCode: string }) {
+  async adminLogin(@Body() body: { identifier?: string; email?: string; password: string; mfaCode: string }) {
     return this.authService.loginAdminWithMfa(body);
   }
 

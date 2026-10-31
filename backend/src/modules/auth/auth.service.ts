@@ -105,35 +105,30 @@ export class AuthService {
   // =========================================================================
 
   /**
-   * 1. PATIENT AUTHENTICATION: Mobile OTP & ABHA ID Flow
-   * Does not require password entry - uses phone number + SMS/Mock OTP verification
+   * 1. PATIENT AUTHENTICATION: Patient ID / Mobile / ABHA ID + OTP
    */
-  async loginPatientWithOtp(dto: { mobileNumber: string; otp: string; abhaId?: string }) {
-    if (!this.verifyMockOTP(dto.mobileNumber, dto.otp)) {
+  async loginPatientWithOtp(dto: { identifier?: string; mobileNumber?: string; otp: string; abhaId?: string }) {
+    const rawId = (dto.identifier || dto.mobileNumber || dto.abhaId || '').trim();
+    if (!this.verifyMockOTP(rawId, dto.otp)) {
       throw new UnauthorizedException('Invalid or expired OTP. Use demo OTP: 123456');
     }
 
-    // Find patient by mobile number or ABHA ID
-    let user = await this.prisma.user.findFirst({
+    // Find patient by Patient ID Code (PAT-2026-XXXX), Mobile Number, or ABHA ID
+    const user = await this.prisma.user.findFirst({
       where: {
-        mobileNumber: dto.mobileNumber,
         role: UserRole.PATIENT,
+        OR: [
+          { mobileNumber: rawId },
+          { patientProfile: { patientIdCode: rawId } },
+          { patientProfile: { abhaId: rawId } },
+        ],
       },
       include: { patientProfile: true },
     });
 
-    if (!user && dto.abhaId) {
-      user = await this.prisma.user.findFirst({
-        where: {
-          patientProfile: { abhaId: dto.abhaId },
-        },
-        include: { patientProfile: true },
-      });
-    }
-
     if (!user) {
       throw new UnauthorizedException(
-        `No patient profile registered with mobile number ${dto.mobileNumber}. Please complete patient registration first.`,
+        `No patient found with identifier '${rawId}'. Valid IDs: 'PAT-2026-8941', '+91-9988776655', or ABHA '91-4402-9812-7721'`,
       );
     }
 
@@ -142,7 +137,7 @@ export class AuthService {
 
     return {
       accessToken,
-      authMethod: 'PATIENT_MOBILE_OTP',
+      authMethod: 'PATIENT_ID_OTP',
       user: {
         id: user.id,
         email: user.email,
@@ -155,28 +150,35 @@ export class AuthService {
   }
 
   /**
-   * 2. DOCTOR AUTHENTICATION: Medical Registration Number + Password + 2FA PIN
-   * Requires verified state by Medical Council and Super Admin
+   * 2. DOCTOR AUTHENTICATION: Medical Reg No / Doctor ID Code + Password + 2FA PIN
    */
-  async loginDoctorWithRegNo(dto: { medicalRegNo: string; password: string; twoFactorPin?: string }) {
-    const doctorProfile = await this.prisma.doctorProfile.findUnique({
-      where: { medicalRegNo: dto.medicalRegNo },
+  async loginDoctorWithRegNo(dto: { identifier?: string; medicalRegNo?: string; password: string; twoFactorPin?: string }) {
+    const rawId = (dto.identifier || dto.medicalRegNo || '').trim();
+
+    const doctorProfile = await this.prisma.doctorProfile.findFirst({
+      where: {
+        OR: [
+          { medicalRegNo: rawId },
+          { doctorIdCode: rawId },
+          { user: { email: rawId } },
+        ],
+      },
       include: { user: true },
     });
 
     if (!doctorProfile) {
       throw new UnauthorizedException(
-        `Doctor with Medical Registration No '${dto.medicalRegNo}' was not found in the council registry`,
+        `Doctor with ID or Reg No '${rawId}' was not found. Valid IDs: 'MCI-DEL-48291' or 'DOC-2026-101'`,
       );
     }
 
     // Verify password
     const isMatch = await bcrypt.compare(dto.password, doctorProfile.user.passwordHash);
     if (!isMatch) {
-      throw new UnauthorizedException('Invalid password for this medical registration account');
+      throw new UnauthorizedException('Invalid password for this doctor account');
     }
 
-    // Two-Factor Authentication check (if provided or enforced)
+    // Two-Factor Authentication check (PIN: 246810)
     if (dto.twoFactorPin && dto.twoFactorPin !== '246810' && dto.twoFactorPin.length !== 6) {
       throw new UnauthorizedException('Invalid 2FA Doctor Security PIN. Use demo PIN: 246810');
     }
@@ -199,7 +201,7 @@ export class AuthService {
 
     return {
       accessToken,
-      authMethod: 'DOCTOR_COUNCIL_CREDENTIALS',
+      authMethod: 'DOCTOR_REG_CREDENTIALS',
       user: {
         id: doctorProfile.user.id,
         email: doctorProfile.user.email,
@@ -211,19 +213,28 @@ export class AuthService {
   }
 
   /**
-   * 3. LABORATORY STAFF AUTHENTICATION: Facility License Number + Staff Email + Password
+   * 3. LABORATORY STAFF AUTHENTICATION: Lab License No / Lab ID Code + Password
    */
-  async loginLabWithLicense(dto: { licenseNumber: string; email: string; password: string }) {
-    const labProfile = await this.prisma.laboratoryProfile.findUnique({
-      where: { licenseNumber: dto.licenseNumber },
+  async loginLabWithLicense(dto: { identifier?: string; licenseNumber?: string; email?: string; password: string }) {
+    const rawId = (dto.identifier || dto.licenseNumber || dto.email || '').trim();
+
+    const labProfile = await this.prisma.laboratoryProfile.findFirst({
+      where: {
+        OR: [
+          { licenseNumber: rawId },
+          { labIdCode: rawId },
+          { user: { email: rawId } },
+        ],
+      },
       include: { user: true },
     });
 
     if (!labProfile) {
-      throw new UnauthorizedException(`Laboratory with License Number '${dto.licenseNumber}' not registered`);
+      throw new UnauthorizedException(
+        `Laboratory with License or ID '${rawId}' not found. Valid IDs: 'NABL-DL-MED-0941' or 'LAB-2026-201'`,
+      );
     }
 
-    // Verify password against lab staff user
     const isMatch = await bcrypt.compare(dto.password, labProfile.user.passwordHash);
     if (!isMatch) {
       throw new UnauthorizedException('Invalid credentials for laboratory staff account');
@@ -255,16 +266,26 @@ export class AuthService {
   }
 
   /**
-   * 4. PHARMACIST AUTHENTICATION: Drug License Number (Form 20B/21B) + Email + Password
+   * 4. PHARMACIST AUTHENTICATION: Drug License No / Pharmacy ID Code + Password
    */
-  async loginPharmacyWithDrugLicense(dto: { drugLicenseNumber: string; email: string; password: string }) {
-    const pharmacyProfile = await this.prisma.pharmacyProfile.findUnique({
-      where: { drugLicenseNumber: dto.drugLicenseNumber },
+  async loginPharmacyWithDrugLicense(dto: { identifier?: string; drugLicenseNumber?: string; email?: string; password: string }) {
+    const rawId = (dto.identifier || dto.drugLicenseNumber || dto.email || '').trim();
+
+    const pharmacyProfile = await this.prisma.pharmacyProfile.findFirst({
+      where: {
+        OR: [
+          { drugLicenseNumber: rawId },
+          { pharmacyIdCode: rawId },
+          { user: { email: rawId } },
+        ],
+      },
       include: { user: true },
     });
 
     if (!pharmacyProfile) {
-      throw new UnauthorizedException(`Pharmacy with Drug License '${dto.drugLicenseNumber}' not registered`);
+      throw new UnauthorizedException(
+        `Pharmacy with License or ID '${rawId}' not found. Valid IDs: 'DL-20B-DEL-98214' or 'PHM-2026-301'`,
+      );
     }
 
     const isMatch = await bcrypt.compare(dto.password, pharmacyProfile.user.passwordHash);
@@ -298,18 +319,34 @@ export class AuthService {
   }
 
   /**
-   * 5. SUPER ADMIN AUTHENTICATION: Email + Password + MFA Security Code
+   * 5. SUPER ADMIN AUTHENTICATION: Admin ID / Master Email + Password + MFA Security Code
    */
-  async loginAdminWithMfa(dto: { email: string; password: string; mfaCode: string }) {
-    const user = await this.prisma.user.findUnique({
-      where: { email: dto.email },
+  async loginAdminWithMfa(dto: { identifier?: string; email?: string; password: string; mfaCode: string }) {
+    const rawId = (dto.identifier || dto.email || '').trim();
+
+    const user = await this.prisma.user.findFirst({
+      where: {
+        role: UserRole.SUPER_ADMIN,
+        OR: [
+          { email: rawId },
+          { mobileNumber: rawId },
+        ],
+      },
     });
 
-    if (!user || user.role !== UserRole.SUPER_ADMIN) {
-      throw new UnauthorizedException('Unauthorized: Not a Super Admin account');
+    // Also allow ADMIN-GOV-001 alias for admin@healthcare.gov
+    let targetUser = user;
+    if (!targetUser && rawId.toUpperCase() === 'ADMIN-GOV-001') {
+      targetUser = await this.prisma.user.findFirst({
+        where: { role: UserRole.SUPER_ADMIN },
+      });
     }
 
-    const isMatch = await bcrypt.compare(dto.password, user.passwordHash);
+    if (!targetUser) {
+      throw new UnauthorizedException(`Super Admin account with identifier '${rawId}' not found. Valid ID: 'ADMIN-GOV-001' or 'admin@healthcare.gov'`);
+    }
+
+    const isMatch = await bcrypt.compare(dto.password, targetUser.passwordHash);
     if (!isMatch) {
       throw new UnauthorizedException('Invalid admin credentials');
     }
@@ -319,17 +356,17 @@ export class AuthService {
       throw new UnauthorizedException('Invalid Admin Multi-Factor Authentication Code. Use demo code: 999888');
     }
 
-    const payload = { sub: user.id, email: user.email, role: user.role, fullName: user.fullName };
+    const payload = { sub: targetUser.id, email: targetUser.email, role: targetUser.role, fullName: targetUser.fullName };
     const accessToken = this.jwtService.sign(payload);
 
     return {
       accessToken,
       authMethod: 'SUPER_ADMIN_MFA',
       user: {
-        id: user.id,
-        email: user.email,
-        fullName: user.fullName,
-        role: user.role,
+        id: targetUser.id,
+        email: targetUser.email,
+        fullName: targetUser.fullName,
+        role: targetUser.role,
       },
     };
   }
