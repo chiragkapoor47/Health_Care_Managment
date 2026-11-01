@@ -7,7 +7,7 @@ This guide details how to connect the **AegisHealth** platform to **Supabase** a
 ## 1. Quick Deploy to Supabase Database
 
 ### Step 1: Obtain your Supabase Database Connection String
-1. Log in to [Supabase Dashboard](https://supabase.com/dashboard) and open or create a project.
+1. Log in to [Supabase Dashboard](https://supabase.com/dashboard) and open or create your project (`citszvquxyaegescgtdi`).
 2. Navigate to **Project Settings** ➔ **Database**.
 3. Under **Connection string**:
    - Choose **URI** and copy the **Transaction Connection Pooler** (Port 6543) and **Direct Connection** (Port 5432).
@@ -22,9 +22,9 @@ DATABASE_URL="postgresql://postgres.[YOUR-PROJECT-REF]:[YOUR-PASSWORD]@aws-0-[RE
 # Supabase Direct Connection (Port 5432)
 DIRECT_URL="postgresql://postgres.[YOUR-PROJECT-REF]:[YOUR-PASSWORD]@aws-0-[REGION].pooler.supabase.com:5432/postgres"
 
-# Optional Supabase API keys
-SUPABASE_URL="https://[YOUR-PROJECT-REF].supabase.co"
-SUPABASE_ANON_KEY="eyJhbGciOi..."
+# Supabase API Settings
+SUPABASE_URL="https://citszvquxyaegescgtdi.supabase.co"
+SUPABASE_ANON_KEY="sb_publishable_PKQvdWEQVeUEae5O7OVnSA_9v17K8bM"
 SUPABASE_SERVICE_ROLE_KEY="eyJhbGciOi..."
 ```
 
@@ -42,7 +42,7 @@ npm run prisma:seed
 
 ---
 
-## 2. Differentiated Authentication Architecture
+## 2. Supabase Differentiated Authentication Architecture
 
 A generic single-form login is replaced with dedicated authentication flows for each healthcare stakeholder:
 
@@ -56,7 +56,7 @@ A generic single-form login is replaced with dedicated authentication flows for 
 └─────────────────┴─────────────────┴────────────────────┴────────────────────┘
 ```
 
-### 1. Patient Authentication (`POST /auth/patient/otp-login`)
+### 1. Patient Authentication (`POST /auth/patient/otp-login` & Supabase Phone Auth)
 - **Login Mechanism:** Mobile Phone Number + One-Time Password (OTP) verification.
 - **ABHA ID Matching:** Optionally validates against Indian National Digital Health Mission (ABHA) IDs.
 - **Passwordless:** Patients do not need to memorize passwords.
@@ -65,31 +65,53 @@ A generic single-form login is replaced with dedicated authentication flows for 
   - Demo OTP: `123456`
   - ABHA ID: `91-4402-9812-7721`
 
-### 2. Doctor Authentication (`POST /auth/doctor/login`)
+### 2. Doctor Authentication (`POST /auth/doctor/login` & Supabase Password + 2FA)
 - **Login Mechanism:** Medical Council Registration Number (e.g. `MCI-DEL-48291`) + Account Password + 2FA Security PIN (`246810`).
 - **Zero-Trust Gate:** Enforces Super Admin accreditation. Pending or rejected doctors cannot access clinical consoles.
 - **Testing Credentials:**
-  - Medical Reg No: `MCI-DEL-48291`
+  - Medical Reg No: `MCI-DEL-48291` (or Doctor ID: `DOC-2026-101`)
   - Password: `Healthcare@123`
   - 2FA PIN: `246810`
 
-### 3. Pathology Laboratory Authentication (`POST /auth/lab/login`)
+### 3. Pathology Laboratory Authentication (`POST /auth/lab/login` & Supabase Facility Auth)
 - **Login Mechanism:** Diagnostic Facility Accreditation License (e.g. `NABL-DL-MED-0941`) + Pathologist Staff Email + Password.
 - **Testing Credentials:**
-  - License Number: `NABL-DL-MED-0941`
+  - License Number: `NABL-DL-MED-0941` (or Lab ID: `LAB-2026-201`)
   - Email: `lead.pathologist@metropolis.com`
   - Password: `Healthcare@123`
 
-### 4. Pharmacy Authentication (`POST /auth/pharmacy/login`)
+### 4. Pharmacy Authentication (`POST /auth/pharmacy/login` & Supabase Drug License Auth)
 - **Login Mechanism:** Retail Drug License Number (Form 20B/21B, e.g. `DL-20B-DEL-98214`) + Pharmacist Email + Password.
 - **Testing Credentials:**
-  - Drug License: `DL-20B-DEL-98214`
+  - Drug License: `DL-20B-DEL-98214` (or Pharmacy ID: `PHM-2026-301`)
   - Email: `dispensing@medplus.com`
   - Password: `Healthcare@123`
 
-### 5. Super Admin / Governance Authentication (`POST /auth/admin/login`)
+### 5. Super Admin / Governance Authentication (`POST /auth/admin/login` & Supabase Master MFA)
 - **Login Mechanism:** Regulator Master Email + Password + Multi-Factor Authenticator (MFA) Security Token (`999888`).
 - **Testing Credentials:**
-  - Email: `admin@healthcare.gov`
+  - Email: `admin@healthcare.gov` (or Admin ID: `ADMIN-GOV-001`)
   - Password: `Healthcare@123`
   - MFA Token: `999888`
+
+---
+
+## 3. Supabase Auth Triggers & Row Level Security (RLS) Policies
+
+The platform includes [`E:\EHR\supabase\auth_setup.sql`](file:///E:/EHR/supabase/auth_setup.sql) which configures:
+
+1. **Automatic User Provisioning (`handle_new_auth_user`)**:
+   - Listens to `auth.users` on insert.
+   - Inspects `raw_user_meta_data->>'role'`.
+   - Automatically provisions public `"User"` and linked profiles (`PatientProfile`, `DoctorProfile`, `LaboratoryProfile`, `PharmacyProfile`).
+
+2. **Role Verification Functions**:
+   - `public.get_current_user_role()`: Resolves user role from JWT claims or user table.
+   - `public.is_patient()`, `public.is_doctor()`, `public.is_lab()`, `public.is_pharmacy()`, `public.is_admin()`.
+
+3. **Differentiated RLS Policies**:
+   - **Patients**: Can view/edit only their own profile, appointments, prescriptions, and medicine orders.
+   - **Doctors**: Can access patient consultations and prescriptions ONLY if active patient consent exists.
+   - **Diagnostic Labs**: Access limited strictly to requisitions assigned to their facility.
+   - **Pharmacies**: Access limited to assigned medicine deliveries and verified e-prescriptions.
+   - **Super Admin**: Network-wide audit and accreditation authority.
