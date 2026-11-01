@@ -146,30 +146,47 @@ model OrganizationMember {
 }
 
 model PatientProfile {
-  id               String         @id @default(uuid())
-  userId           String         @unique
-  patientIdCode    String         @unique // e.g. "PAT-2026-8941"
-  abhaId           String?        @unique
-  dateOfBirth      DateTime
-  gender           Gender
-  address          String
-  emergencyContact String
-  bloodGroup       BloodGroup     @default(UNKNOWN)
-  profilePhotoUrl  String?
-  createdAt        DateTime       @default(now())
-  updatedAt        DateTime       @updatedAt
+  id                      String         @id @default(uuid())
+  userId                  String         @unique
+  patientIdCode           String         @unique // e.g. "PAT-2026-8941"
+  abhaId                  String?        @unique
+  dateOfBirth             DateTime
+  gender                  Gender
+  address                 String
+  city                    String         @default("New Delhi")
+  latitude                Float?         @default(28.6139)
+  longitude               Float?         @default(77.2090)
+  emergencyContact        String
+  bloodGroup              BloodGroup     @default(UNKNOWN)
+  profilePhotoUrl         String?
 
-  user             User           @relation(fields: [userId], references: [id], onDelete: Cascade)
-  medicalRecords   MedicalRecord[]
-  consultations    Consultation[]
-  prescriptions    Prescription[]
-  labOrders        LabOrder[]
-  appointments     Appointment[]
-  consents         Consent[]
-  allergies        Allergy[]
+  // Extended Regulatory & Clinical Details
+  aadhaarMasked           String?        // e.g. "XXXX-XXXX-9021"
+  aadhaarHash             String?        // SHA-256 for secure deduplication without storing plaintext Aadhaar
+  insurancePolicyNo       String?
+  insuranceProvider       String?
+  insuranceValidTill      DateTime?
+  isAyushmanBharatEligible Boolean       @default(false)
+  pmjayId                 String?        // PM-JAY / AB-PMJAY Beneficiary ID
+  existingConditions      String?        // e.g. "Type-2 Diabetes, Mild Hypertension"
+
+  createdAt               DateTime       @default(now())
+  updatedAt               DateTime       @updatedAt
+
+  user                    User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  medicalRecords          MedicalRecord[]
+  consultations           Consultation[]
+  prescriptions           Prescription[]
+  labOrders               LabOrder[]
+  appointments            Appointment[]
+  consents                Consent[]
+  allergies               Allergy[]
+  medicineOrders          MedicineOrder[]
+  notifications           Notification[]
 
   @@index([patientIdCode])
   @@index([abhaId])
+  @@index([city])
 }
 
 model DoctorProfile {
@@ -186,6 +203,20 @@ model DoctorProfile {
   approvalStatus       ApprovalStatus @default(PENDING)
   verifiedAt           DateTime?
   digitalSignatureUrl  String?
+
+  // Practice & Consultation Parameters
+  consultationFee      Decimal        @default(800.00) @db.Decimal(10, 2)
+  isOnlineAvailable    Boolean        @default(true)
+  isOfflineAvailable   Boolean        @default(true)
+  isEmergencyAvailable Boolean        @default(false) // Critical for Emergency Doctor Discovery
+  availableDays        String         @default("Mon,Tue,Wed,Thu,Fri,Sat")
+  availableTimeSlots   String         @default("09:00 AM - 01:00 PM, 05:00 PM - 09:00 PM")
+  city                 String         @default("New Delhi")
+  latitude             Float?         @default(28.6139)
+  longitude            Float?         @default(77.2090)
+  rating               Float          @default(4.8)
+  totalConsultationsCount Int         @default(0)
+
   createdAt            DateTime       @default(now())
   updatedAt            DateTime       @updatedAt
 
@@ -200,53 +231,78 @@ model DoctorProfile {
 
   @@index([medicalRegNo])
   @@index([approvalStatus])
+  @@index([specialization])
+  @@index([city])
+  @@index([isEmergencyAvailable])
 }
 
 model LaboratoryProfile {
-  id               String         @id @default(uuid())
-  userId           String         @unique
-  labIdCode        String         @unique // e.g. "LAB-2026-4401"
-  labName          String
-  licenseNumber    String         @unique
-  accreditation    String?        // e.g. "NABL Accredited"
-  organizationId   String?
-  approvalStatus   ApprovalStatus @default(PENDING)
-  verifiedAt       DateTime?
-  createdAt        DateTime       @default(now())
-  updatedAt        DateTime       @updatedAt
+  id                     String         @id @default(uuid())
+  userId                 String         @unique
+  labIdCode              String         @unique // e.g. "LAB-2026-4401"
+  labName                String
+  licenseNumber          String         @unique
+  accreditation          String?        // e.g. "NABL ISO 15189 Accredited"
+  organizationId         String?
+  approvalStatus         ApprovalStatus @default(PENDING)
+  verifiedAt             DateTime?
 
-  user             User           @relation(fields: [userId], references: [id], onDelete: Cascade)
-  organization     Organization?  @relation(fields: [organizationId], references: [id])
-  testCatalog      LabTest[]
-  labOrders        LabOrder[]
-  labReports       LabReport[]
-  verificationDocs VerificationDocument[]
+  // Diagnostic Service Parameters
+  homeCollectionAvailable Boolean       @default(true)
+  homeCollectionFee      Decimal        @default(150.00) @db.Decimal(10, 2)
+  operatingHours         String         @default("07:00 AM - 08:30 PM")
+  city                   String         @default("New Delhi")
+  latitude               Float?         @default(28.6139)
+  longitude              Float?         @default(77.2090)
+  rating                 Float          @default(4.9)
+
+  createdAt              DateTime       @default(now())
+  updatedAt              DateTime       @updatedAt
+
+  user                   User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  organization           Organization?  @relation(fields: [organizationId], references: [id])
+  testCatalog            LabTest[]
+  labOrders              LabOrder[]
+  labReports             LabReport[]
+  verificationDocs       VerificationDocument[]
 
   @@index([licenseNumber])
   @@index([approvalStatus])
+  @@index([city])
 }
 
 model PharmacyProfile {
-  id                String         @id @default(uuid())
-  userId            String         @unique
-  pharmacyIdCode    String         @unique // e.g. "PHM-2026-5502"
-  pharmacyName      String
-  drugLicenseNumber String         @unique
-  ownerName         String
-  organizationId    String?
-  approvalStatus    ApprovalStatus @default(PENDING)
-  verifiedAt        DateTime?
-  createdAt         DateTime       @default(now())
-  updatedAt         DateTime       @updatedAt
+  id                   String         @id @default(uuid())
+  userId               String         @unique
+  pharmacyIdCode       String         @unique // e.g. "PHM-2026-5502"
+  pharmacyName         String
+  drugLicenseNumber    String         @unique
+  ownerName            String
+  organizationId       String?
+  approvalStatus       ApprovalStatus @default(PENDING)
+  verifiedAt           DateTime?
 
-  user              User           @relation(fields: [userId], references: [id], onDelete: Cascade)
-  organization      Organization?  @relation(fields: [organizationId], references: [id])
-  medicines         Medicine[]
-  dispensingRecords DispensingRecord[]
-  verificationDocs  VerificationDocument[]
+  // Dispensing & Delivery Parameters
+  homeDeliveryAvailable Boolean       @default(true)
+  operatingHours       String         @default("08:00 AM - 11:00 PM")
+  city                 String         @default("New Delhi")
+  latitude             Float?         @default(28.6139)
+  longitude            Float?         @default(77.2090)
+  rating               Float          @default(4.8)
+
+  createdAt            DateTime       @default(now())
+  updatedAt            DateTime       @updatedAt
+
+  user                 User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  organization         Organization?  @relation(fields: [organizationId], references: [id])
+  medicines            Medicine[]
+  dispensingRecords    DispensingRecord[]
+  medicineOrders       MedicineOrder[]
+  verificationDocs     VerificationDocument[]
 
   @@index([drugLicenseNumber])
   @@index([approvalStatus])
+  @@index([city])
 }
 
 model VerificationDocument {
@@ -422,24 +478,32 @@ model LabTest {
 }
 
 model LabOrder {
-  id               String         @id @default(uuid())
-  orderCode        String         @unique // e.g. "LBO-2026-3021"
-  patientId        String
-  doctorId         String
-  laboratoryId     String
-  testId           String
-  clinicalNotes    String?
-  status           LabOrderStatus @default(PENDING)
-  rejectionReason  String?
-  orderedAt        DateTime       @default(now())
-  sampleCollectedAt DateTime?
-  completedAt      DateTime?
+  id                String         @id @default(uuid())
+  orderCode         String         @unique // e.g. "LBO-2026-3021"
+  patientId         String
+  doctorId          String
+  laboratoryId      String
+  testId            String
+  clinicalNotes     String?
+  status            LabOrderStatus @default(PENDING)
+  rejectionReason   String?
 
-  patient          PatientProfile    @relation(fields: [patientId], references: [id], onDelete: Cascade)
-  doctor           DoctorProfile     @relation(fields: [doctorId], references: [id])
-  laboratory       LaboratoryProfile @relation(fields: [laboratoryId], references: [id])
-  test             LabTest           @relation(fields: [testId], references: [id])
-  report           LabReport?
+  // Patient Booking Parameters
+  orderType         String         @default("LAB_VISIT") // "LAB_VISIT" | "HOME_COLLECTION"
+  collectionSlot    String?        // e.g. "08:00 AM - 09:00 AM"
+  collectionAddress String?
+  paymentStatus     String         @default("PAID") // "PENDING" | "PAID"
+  paymentAmount     Decimal?       @db.Decimal(10, 2)
+
+  orderedAt         DateTime       @default(now())
+  sampleCollectedAt DateTime?
+  completedAt       DateTime?
+
+  patient           PatientProfile    @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  doctor            DoctorProfile     @relation(fields: [doctorId], references: [id])
+  laboratory        LaboratoryProfile @relation(fields: [laboratoryId], references: [id])
+  test              LabTest           @relation(fields: [testId], references: [id])
+  report            LabReport?
 
   @@index([orderCode])
   @@index([patientId])
@@ -493,6 +557,11 @@ model Medicine {
   strength         String         // "625 mg"
   dosageForm       String         // "Tablet", "Syrup", "Injection", "Capsule"
   unitPrice        Decimal        @db.Decimal(10, 2)
+  mrp              Decimal        @default(100.00) @db.Decimal(10, 2)
+  sellingPrice     Decimal        @default(85.00) @db.Decimal(10, 2)
+  genericGroup     String?        // For generic recommendation matching, e.g. "Amoxicillin+Clavulanate 625mg", "Atorvastatin 20mg"
+  isGeneric        Boolean        @default(false)
+  isAvailable      Boolean        @default(true)
   stockQuantity    Int            @default(0)
   reorderLevel     Int            @default(15)
   createdAt        DateTime       @default(now())
@@ -503,6 +572,7 @@ model Medicine {
 
   @@index([name])
   @@index([genericName])
+  @@index([genericGroup])
 }
 
 model MedicineBatch {
@@ -560,7 +630,12 @@ model Appointment {
   scheduledDate    DateTime
   slotTime         String         // e.g. "10:30 AM"
   reason           String?
-  status           String         @default("SCHEDULED") // "SCHEDULED", "COMPLETED", "CANCELLED"
+  status           String         @default("SCHEDULED") // "SCHEDULED", "CONFIRMED", "COMPLETED", "CANCELLED", "REJECTED"
+  consultationType String         @default("IN_PERSON") // "ONLINE" | "IN_PERSON" | "EMERGENCY"
+  paymentStatus    String         @default("PAID") // "PENDING" | "PAID" | "REFUNDED"
+  consultationFee  Decimal        @default(800.00) @db.Decimal(10, 2)
+  meetingLink      String?        // Video room URL for online tele-consultation
+  doctorNotes      String?
   createdAt        DateTime       @default(now())
 
   patient          PatientProfile @relation(fields: [patientId], references: [id], onDelete: Cascade)
@@ -569,6 +644,70 @@ model Appointment {
   @@index([patientId])
   @@index([doctorId])
   @@index([scheduledDate])
+  @@index([status])
+}
+
+model MedicineOrder {
+  id                     String              @id @default(uuid())
+  orderCode              String              @unique // e.g. "MED-2026-8812"
+  patientId              String
+  pharmacyId             String
+  prescriptionId         String?
+  orderType              String              @default("HOME_DELIVERY") // "HOME_DELIVERY" | "STORE_PICKUP"
+  deliveryAddress        String?
+  status                 String              @default("PRESCRIPTION_RECEIVED")
+  // Status flow: "PRESCRIPTION_RECEIVED" -> "VERIFICATION_PENDING" -> "CONFIRMED" -> "PREPARING" -> "READY_FOR_PICKUP" -> "OUT_FOR_DELIVERY" -> "DELIVERED" (or "CANCELLED")
+  totalAmount            Decimal             @db.Decimal(10, 2)
+  savingsAmount          Decimal             @default(0.00) @db.Decimal(10, 2)
+  paymentStatus          String              @default("PAID") // "PENDING" | "PAID"
+  deliveryPersonName     String?
+  deliveryPersonContact  String?
+  estimatedDeliveryTime  String?
+  createdAt              DateTime            @default(now())
+  updatedAt              DateTime            @updatedAt
+
+  patient                PatientProfile      @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  pharmacy               PharmacyProfile     @relation(fields: [pharmacyId], references: [id])
+  items                  MedicineOrderItem[]
+
+  @@index([orderCode])
+  @@index([patientId])
+  @@index([pharmacyId])
+  @@index([status])
+}
+
+model MedicineOrderItem {
+  id                   String        @id @default(uuid())
+  orderId              String
+  medicineId           String
+  medicineName         String
+  genericName          String?
+  quantity             Int
+  unitPrice            Decimal       @db.Decimal(10, 2)
+  totalPrice           Decimal       @db.Decimal(10, 2)
+  isGenericSubstituted Boolean       @default(false)
+
+  order                MedicineOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([orderId])
+}
+
+model Notification {
+  id        String          @id @default(uuid())
+  userId    String
+  patientId String?
+  title     String
+  message   String
+  type      String          // "APPOINTMENT", "PRESCRIPTION", "LAB_REPORT", "MEDICINE_ORDER", "EMERGENCY", "SYSTEM"
+  isRead    Boolean         @default(false)
+  link      String?
+  createdAt DateTime        @default(now())
+
+  patient   PatientProfile? @relation(fields: [patientId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([patientId])
+  @@index([createdAt])
 }
 
 model Consent {

@@ -13,6 +13,9 @@ async function main() {
   console.log('--- Starting Comprehensive Healthcare Platform Database Seeding ---');
 
   // Clear existing data in reverse order of dependencies
+  await prisma.notification.deleteMany();
+  await prisma.medicineOrderItem.deleteMany();
+  await prisma.medicineOrder.deleteMany();
   await prisma.dispensingItem.deleteMany();
   await prisma.dispensingRecord.deleteMany();
   await prisma.medicineBatch.deleteMany();
@@ -110,6 +113,14 @@ async function main() {
           experienceYears: 14,
           hospitalClinicName: hospitalOrg.name,
           organizationId: hospitalOrg.id,
+          consultationFee: 900.00,
+          isOnlineAvailable: true,
+          isOfflineAvailable: true,
+          isEmergencyAvailable: true,
+          availableDays: 'Mon,Tue,Wed,Thu,Fri',
+          availableTimeSlots: '09:00 AM - 01:00 PM, 05:00 PM - 08:30 PM',
+          city: 'New Delhi',
+          rating: 4.9,
           approvalStatus: ApprovalStatus.APPROVED,
           verifiedAt: new Date(),
         },
@@ -135,6 +146,14 @@ async function main() {
           specialization: 'Internal Medicine & Diabetology',
           experienceYears: 10,
           hospitalClinicName: 'Fortis Escorts Heart Institute',
+          consultationFee: 750.00,
+          isOnlineAvailable: true,
+          isOfflineAvailable: true,
+          isEmergencyAvailable: true,
+          availableDays: 'Mon,Wed,Fri,Sat',
+          availableTimeSlots: '10:00 AM - 02:00 PM, 06:00 PM - 09:00 PM',
+          city: 'New Delhi',
+          rating: 4.8,
           approvalStatus: ApprovalStatus.APPROVED,
           verifiedAt: new Date(),
         },
@@ -391,6 +410,10 @@ async function main() {
       strength: '20 mg',
       dosageForm: 'Tablet',
       unitPrice: 180.0,
+      mrp: 180.0,
+      sellingPrice: 175.0,
+      genericGroup: 'Atorvastatin 20mg',
+      isGeneric: false,
       stockQuantity: 120,
       reorderLevel: 20,
       batches: {
@@ -405,7 +428,66 @@ async function main() {
     },
     include: { batches: true },
   });
-  console.log('✓ Medicine catalogue & batch inventory created');
+
+  // Affordable Generic Medicines (Jan Aushadhi equivalents)
+  const med4Generic = await prisma.medicine.create({
+    data: {
+      pharmacyId: pharmacyUser.pharmacyProfile!.id,
+      name: 'Generic Amoxycillin & Pot. Clavulanate 625mg',
+      genericName: 'Amoxicillin and Potassium Clavulanate',
+      brand: 'Jan Aushadhi',
+      manufacturer: 'Bureau of Pharma PSUs of India (BPPI)',
+      composition: 'Amoxicillin 500mg + Clavulanic Acid 125mg',
+      strength: '625 mg',
+      dosageForm: 'Tablet',
+      unitPrice: 62.0,
+      mrp: 70.0,
+      sellingPrice: 62.0,
+      genericGroup: 'Amoxicillin+Clavulanate 625mg',
+      isGeneric: true,
+      stockQuantity: 300,
+      reorderLevel: 40,
+      batches: {
+        create: {
+          batchNumber: 'GEN-AUG-2025-01',
+          quantity: 300,
+          expiryDate: new Date('2027-10-31'),
+          mfgDate: new Date('2025-02-15'),
+          mrp: 70.0,
+        },
+      },
+    },
+  });
+
+  const med5Generic = await prisma.medicine.create({
+    data: {
+      pharmacyId: pharmacyUser.pharmacyProfile!.id,
+      name: 'Generic Atorvastatin 20mg Tablet',
+      genericName: 'Atorvastatin Calcium',
+      brand: 'Jan Aushadhi',
+      manufacturer: 'Bureau of Pharma PSUs of India (BPPI)',
+      composition: 'Atorvastatin 20mg',
+      strength: '20 mg',
+      dosageForm: 'Tablet',
+      unitPrice: 38.0,
+      mrp: 45.0,
+      sellingPrice: 38.0,
+      genericGroup: 'Atorvastatin 20mg',
+      isGeneric: true,
+      stockQuantity: 250,
+      reorderLevel: 30,
+      batches: {
+        create: {
+          batchNumber: 'GEN-ATR-2025-08',
+          quantity: 250,
+          expiryDate: new Date('2027-12-31'),
+          mfgDate: new Date('2025-03-01'),
+          mrp: 45.0,
+        },
+      },
+    },
+  });
+  console.log('✓ Medicine catalogue & generic alternatives created');
 
   // 8. PATIENTS (3 Registered Patients)
   const patient1User = await prisma.user.create({
@@ -423,8 +505,16 @@ async function main() {
           dateOfBirth: new Date('1988-06-14'),
           gender: Gender.MALE,
           address: 'B-402, Green Park Residency, Sector 62, Noida, UP',
+          city: 'New Delhi',
           emergencyContact: '+91-9811002233 (Wife - Sunita Sharma)',
           bloodGroup: BloodGroup.B_POSITIVE,
+          aadhaarMasked: 'XXXX-XXXX-8941',
+          insurancePolicyNo: 'HDFC-ERGO-MED-881924',
+          insuranceProvider: 'HDFC ERGO Health Optima Restore',
+          insuranceValidTill: new Date('2028-12-31'),
+          isAyushmanBharatEligible: true,
+          pmjayId: 'PMJAY-DEL-2024-99881',
+          existingConditions: 'Primary Hypertension, Dyslipidemia',
         },
       },
     },
@@ -678,6 +768,85 @@ async function main() {
       blockchainTxId: '0x' + crypto.randomBytes(32).toString('hex'),
     },
   });
+
+  // 14. SAMPLE MEDICINE ORDER WITH GENERIC SUBSTITUTION
+  const sampleOrder = await prisma.medicineOrder.create({
+    data: {
+      orderCode: 'MED-2026-9041',
+      patientId: patient1User.patientProfile!.id,
+      pharmacyId: pharmacyUser.pharmacyProfile!.id,
+      prescriptionId: prescription.id,
+      orderType: 'HOME_DELIVERY',
+      deliveryAddress: patient1User.patientProfile!.address,
+      status: 'CONFIRMED',
+      totalAmount: 1140.0,
+      savingsAmount: 426.0,
+      paymentStatus: 'PAID',
+      deliveryPersonName: 'Vikram Rajput',
+      deliveryPersonContact: '+91-9871092831',
+      estimatedDeliveryTime: 'Today, 04:30 PM',
+      items: {
+        create: [
+          {
+            medicineId: med4Generic.id,
+            medicineName: 'Generic Amoxycillin & Pot. Clavulanate 625mg',
+            genericName: 'Amoxicillin and Potassium Clavulanate',
+            quantity: 10,
+            unitPrice: 62.0,
+            totalPrice: 620.0,
+            isGenericSubstituted: true,
+          },
+          {
+            medicineId: med5Generic.id,
+            medicineName: 'Generic Atorvastatin 20mg Tablet',
+            genericName: 'Atorvastatin Calcium',
+            quantity: 30,
+            unitPrice: 38.0,
+            totalPrice: 1140.0,
+            isGenericSubstituted: true,
+          },
+        ],
+      },
+    },
+  });
+  console.log('✓ Prescription-linked medicine order created with generic savings (₹426 saved)');
+
+  // 15. SAMPLE NOTIFICATIONS ACROSS ROLES
+  await prisma.notification.createMany({
+    data: [
+      {
+        userId: patient1User.id,
+        patientId: patient1User.patientProfile!.id,
+        title: 'Prescription Ready for Ordering',
+        message: 'Dr. Ananya Sharma has issued prescription RX-2026-904128. Generic alternatives are available to save on medicine costs.',
+        type: 'PRESCRIPTION',
+        link: '/patient',
+      },
+      {
+        userId: patient1User.id,
+        patientId: patient1User.patientProfile!.id,
+        title: 'Lab Report Finalized on Blockchain',
+        message: 'Your Lipid Profile Comprehensive report is verified and ready to view. Blockchain Tx committed.',
+        type: 'LAB_REPORT',
+        link: '/patient',
+      },
+      {
+        userId: doctor1User.id,
+        title: 'New Consultation Request',
+        message: 'Rahul Sharma booked a cardiology review consultation for tomorrow.',
+        type: 'APPOINTMENT',
+        link: '/doctor',
+      },
+      {
+        userId: pharmacyUser.id,
+        title: 'New Prescription Order',
+        message: 'Medicine order MED-2026-9041 received from Rahul Sharma for home delivery.',
+        type: 'MEDICINE_ORDER',
+        link: '/pharmacy',
+      },
+    ],
+  });
+  console.log('✓ In-app notifications populated across stakeholders');
 
   console.log('--- Database Seeding Completed Successfully! ---');
 }

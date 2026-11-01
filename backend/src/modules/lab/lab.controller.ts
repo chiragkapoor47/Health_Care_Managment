@@ -63,4 +63,12 @@ export class LabController {
   ) {
     return this.labService.verifyLabReport(code, tamperHash);
   }
+
+  @Put('settings')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(UserRole.LAB_STAFF)
+  async updateSettings(@Request() req, @Body() body: any) {
+    const labId = req.user.labProfile?.id;
+    return this.labService.updateLabSettings(labId, body);
+  }
 }

@@ -30,6 +30,21 @@ export class AdminController {
     return this.adminService.updateApprovalStatus(type, id, body.status);
   }
 
+  @Get('appointments')
+  async getAllAppointments() {
+    return this.adminService.getAllAppointments();
+  }
+
+  @Get('lab-orders')
+  async getAllLabOrders() {
+    return this.adminService.getAllLabOrders();
+  }
+
+  @Get('medicine-orders')
+  async getAllMedicineOrders() {
+    return this.adminService.getAllMedicineOrders();
+  }
+
   @Get('blockchain/transactions')
   async getBlockchainTransactions() {
     return this.adminService.getBlockchainTransactions();

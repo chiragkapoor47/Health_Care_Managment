@@ -367,3 +367,107 @@ CREATE POLICY "service_role_all_prescription" ON "Prescription" FOR ALL USING (t
 CREATE POLICY "service_role_all_lab_report" ON "LabReport" FOR ALL USING (true);
 CREATE POLICY "service_role_all_consent" ON "Consent" FOR ALL USING (true);
 CREATE POLICY "service_role_all_audit" ON "AccessAuditLog" FOR ALL USING (true);
+
+-- 4. INTEGRATED HEALTHCARE ECOSYSTEM EXTENSIONS (Medicine Orders, Generic Substitutions, Notifications)
+ALTER TABLE "PatientProfile" ADD COLUMN IF NOT EXISTS "city" TEXT DEFAULT 'New Delhi';
+ALTER TABLE "PatientProfile" ADD COLUMN IF NOT EXISTS "latitude" DOUBLE PRECISION DEFAULT 28.6139;
+ALTER TABLE "PatientProfile" ADD COLUMN IF NOT EXISTS "longitude" DOUBLE PRECISION DEFAULT 77.2090;
+ALTER TABLE "PatientProfile" ADD COLUMN IF NOT EXISTS "aadhaarMasked" TEXT;
+ALTER TABLE "PatientProfile" ADD COLUMN IF NOT EXISTS "aadhaarHash" TEXT;
+ALTER TABLE "PatientProfile" ADD COLUMN IF NOT EXISTS "insurancePolicyNo" TEXT;
+ALTER TABLE "PatientProfile" ADD COLUMN IF NOT EXISTS "insuranceProvider" TEXT;
+ALTER TABLE "PatientProfile" ADD COLUMN IF NOT EXISTS "insuranceValidTill" TIMESTAMPTZ;
+ALTER TABLE "PatientProfile" ADD COLUMN IF NOT EXISTS "isAyushmanBharatEligible" BOOLEAN DEFAULT false;
+ALTER TABLE "PatientProfile" ADD COLUMN IF NOT EXISTS "pmjayId" TEXT;
+ALTER TABLE "PatientProfile" ADD COLUMN IF NOT EXISTS "existingConditions" TEXT;
+
+ALTER TABLE "DoctorProfile" ADD COLUMN IF NOT EXISTS "consultationFee" NUMERIC(10, 2) DEFAULT 800.00;
+ALTER TABLE "DoctorProfile" ADD COLUMN IF NOT EXISTS "isOnlineAvailable" BOOLEAN DEFAULT true;
+ALTER TABLE "DoctorProfile" ADD COLUMN IF NOT EXISTS "isOfflineAvailable" BOOLEAN DEFAULT true;
+ALTER TABLE "DoctorProfile" ADD COLUMN IF NOT EXISTS "isEmergencyAvailable" BOOLEAN DEFAULT false;
+ALTER TABLE "DoctorProfile" ADD COLUMN IF NOT EXISTS "availableDays" TEXT DEFAULT 'Mon,Tue,Wed,Thu,Fri,Sat';
+ALTER TABLE "DoctorProfile" ADD COLUMN IF NOT EXISTS "availableTimeSlots" TEXT DEFAULT '09:00 AM - 01:00 PM, 05:00 PM - 09:00 PM';
+ALTER TABLE "DoctorProfile" ADD COLUMN IF NOT EXISTS "city" TEXT DEFAULT 'New Delhi';
+ALTER TABLE "DoctorProfile" ADD COLUMN IF NOT EXISTS "latitude" DOUBLE PRECISION DEFAULT 28.6139;
+ALTER TABLE "DoctorProfile" ADD COLUMN IF NOT EXISTS "longitude" DOUBLE PRECISION DEFAULT 77.2090;
+ALTER TABLE "DoctorProfile" ADD COLUMN IF NOT EXISTS "rating" DOUBLE PRECISION DEFAULT 4.8;
+ALTER TABLE "DoctorProfile" ADD COLUMN IF NOT EXISTS "totalConsultationsCount" INT DEFAULT 0;
+
+ALTER TABLE "LaboratoryProfile" ADD COLUMN IF NOT EXISTS "homeCollectionAvailable" BOOLEAN DEFAULT true;
+ALTER TABLE "LaboratoryProfile" ADD COLUMN IF NOT EXISTS "homeCollectionFee" NUMERIC(10, 2) DEFAULT 150.00;
+ALTER TABLE "LaboratoryProfile" ADD COLUMN IF NOT EXISTS "operatingHours" TEXT DEFAULT '07:00 AM - 08:30 PM';
+ALTER TABLE "LaboratoryProfile" ADD COLUMN IF NOT EXISTS "city" TEXT DEFAULT 'New Delhi';
+ALTER TABLE "LaboratoryProfile" ADD COLUMN IF NOT EXISTS "latitude" DOUBLE PRECISION DEFAULT 28.6139;
+ALTER TABLE "LaboratoryProfile" ADD COLUMN IF NOT EXISTS "longitude" DOUBLE PRECISION DEFAULT 77.2090;
+ALTER TABLE "LaboratoryProfile" ADD COLUMN IF NOT EXISTS "rating" DOUBLE PRECISION DEFAULT 4.9;
+
+ALTER TABLE "PharmacyProfile" ADD COLUMN IF NOT EXISTS "homeDeliveryAvailable" BOOLEAN DEFAULT true;
+ALTER TABLE "PharmacyProfile" ADD COLUMN IF NOT EXISTS "operatingHours" TEXT DEFAULT '08:00 AM - 11:00 PM';
+ALTER TABLE "PharmacyProfile" ADD COLUMN IF NOT EXISTS "city" TEXT DEFAULT 'New Delhi';
+ALTER TABLE "PharmacyProfile" ADD COLUMN IF NOT EXISTS "latitude" DOUBLE PRECISION DEFAULT 28.6139;
+ALTER TABLE "PharmacyProfile" ADD COLUMN IF NOT EXISTS "longitude" DOUBLE PRECISION DEFAULT 77.2090;
+ALTER TABLE "PharmacyProfile" ADD COLUMN IF NOT EXISTS "rating" DOUBLE PRECISION DEFAULT 4.8;
+
+ALTER TABLE "Appointment" ADD COLUMN IF NOT EXISTS "consultationType" TEXT DEFAULT 'IN_PERSON';
+ALTER TABLE "Appointment" ADD COLUMN IF NOT EXISTS "paymentStatus" TEXT DEFAULT 'PAID';
+ALTER TABLE "Appointment" ADD COLUMN IF NOT EXISTS "consultationFee" NUMERIC(10, 2) DEFAULT 800.00;
+ALTER TABLE "Appointment" ADD COLUMN IF NOT EXISTS "meetingLink" TEXT;
+ALTER TABLE "Appointment" ADD COLUMN IF NOT EXISTS "doctorNotes" TEXT;
+
+ALTER TABLE "LabOrder" ADD COLUMN IF NOT EXISTS "orderType" TEXT DEFAULT 'LAB_VISIT';
+ALTER TABLE "LabOrder" ADD COLUMN IF NOT EXISTS "collectionSlot" TEXT;
+ALTER TABLE "LabOrder" ADD COLUMN IF NOT EXISTS "collectionAddress" TEXT;
+ALTER TABLE "LabOrder" ADD COLUMN IF NOT EXISTS "paymentStatus" TEXT DEFAULT 'PAID';
+ALTER TABLE "LabOrder" ADD COLUMN IF NOT EXISTS "paymentAmount" NUMERIC(10, 2);
+
+ALTER TABLE "Medicine" ADD COLUMN IF NOT EXISTS "mrp" NUMERIC(10, 2) DEFAULT 100.00;
+ALTER TABLE "Medicine" ADD COLUMN IF NOT EXISTS "sellingPrice" NUMERIC(10, 2) DEFAULT 85.00;
+ALTER TABLE "Medicine" ADD COLUMN IF NOT EXISTS "genericGroup" TEXT;
+ALTER TABLE "Medicine" ADD COLUMN IF NOT EXISTS "isGeneric" BOOLEAN DEFAULT false;
+ALTER TABLE "Medicine" ADD COLUMN IF NOT EXISTS "isAvailable" BOOLEAN DEFAULT true;
+
+-- Medicine Orders
+CREATE TABLE IF NOT EXISTS "MedicineOrder" (
+    "id" UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    "orderCode" TEXT UNIQUE NOT NULL,
+    "patientId" UUID NOT NULL REFERENCES "PatientProfile"("id") ON DELETE CASCADE,
+    "pharmacyId" UUID NOT NULL REFERENCES "PharmacyProfile"("id"),
+    "prescriptionId" UUID,
+    "orderType" TEXT DEFAULT 'HOME_DELIVERY',
+    "deliveryAddress" TEXT,
+    "status" TEXT DEFAULT 'PRESCRIPTION_RECEIVED',
+    "totalAmount" NUMERIC(10, 2) NOT NULL,
+    "savingsAmount" NUMERIC(10, 2) DEFAULT 0.00,
+    "paymentStatus" TEXT DEFAULT 'PAID',
+    "deliveryPersonName" TEXT,
+    "deliveryPersonContact" TEXT,
+    "estimatedDeliveryTime" TEXT,
+    "createdAt" TIMESTAMPTZ DEFAULT NOW(),
+    "updatedAt" TIMESTAMPTZ DEFAULT NOW()
+);
+
+-- Medicine Order Items
+CREATE TABLE IF NOT EXISTS "MedicineOrderItem" (
+    "id" UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    "orderId" UUID NOT NULL REFERENCES "MedicineOrder"("id") ON DELETE CASCADE,
+    "medicineId" TEXT NOT NULL,
+    "medicineName" TEXT NOT NULL,
+    "genericName" TEXT,
+    "quantity" INT NOT NULL,
+    "unitPrice" NUMERIC(10, 2) NOT NULL,
+    "totalPrice" NUMERIC(10, 2) NOT NULL,
+    "isGenericSubstituted" BOOLEAN DEFAULT false
+);
+
+-- In-App Notifications
+CREATE TABLE IF NOT EXISTS "Notification" (
+    "id" UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    "userId" UUID NOT NULL,
+    "patientId" UUID REFERENCES "PatientProfile"("id") ON DELETE CASCADE,
+    "title" TEXT NOT NULL,
+    "message" TEXT NOT NULL,
+    "type" TEXT NOT NULL,
+    "isRead" BOOLEAN DEFAULT false,
+    "link" TEXT,
+    "createdAt" TIMESTAMPTZ DEFAULT NOW()
+);

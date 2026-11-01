@@ -27,6 +27,18 @@ export class PharmacyService {
   }
 
   /**
+   * List all verified pharmacies for patient ordering
+   */
+  async getVerifiedPharmacies() {
+    return this.prisma.pharmacyProfile.findMany({
+      where: { approvalStatus: 'APPROVED' },
+      include: {
+        user: { select: { fullName: true, email: true, mobileNumber: true } },
+      },
+    });
+  }
+
+  /**
    * Adds or updates a medicine and stock batch in the pharmacy catalog
    */
   async addMedicine(pharmacyId: string, dto: any) {
@@ -41,6 +53,11 @@ export class PharmacyService {
         strength: dto.strength,
         dosageForm: dto.dosageForm,
         unitPrice: dto.unitPrice,
+        mrp: dto.mrp || dto.unitPrice,
+        sellingPrice: dto.sellingPrice || dto.unitPrice,
+        genericGroup: dto.genericGroup,
+        isGeneric: dto.isGeneric || false,
+        isAvailable: true,
         stockQuantity: dto.initialQuantity || 100,
         reorderLevel: dto.reorderLevel || 20,
         batches: {
@@ -49,7 +66,7 @@ export class PharmacyService {
             quantity: dto.initialQuantity || 100,
             expiryDate: new Date(dto.expiryDate || '2027-12-31'),
             mfgDate: new Date(dto.mfgDate || '2025-01-01'),
-            mrp: dto.unitPrice,
+            mrp: dto.mrp || dto.unitPrice,
           },
         },
       },
@@ -114,12 +131,9 @@ export class PharmacyService {
 
     const dispensingCode = `DSP-2026-${Math.floor(100000 + Math.random() * 900000)}`;
 
-    // Calculate dispensing details
     let allItemsFullyDispensed = true;
 
-    // Begin database transaction for atomic dispensing & stock deduction
     const dispensingRecord = await this.prisma.$transaction(async (tx) => {
-      // 1. Process each item and adjust batch and prescription item quantities
       for (const itemDto of dto.items) {
         const batch = await tx.medicineBatch.findUnique({
           where: { id: itemDto.batchId },
@@ -128,19 +142,16 @@ export class PharmacyService {
           throw new BadRequestException(`Insufficient stock in selected batch for item`);
         }
 
-        // Deduct from batch
         await tx.medicineBatch.update({
           where: { id: batch.id },
           data: { quantity: batch.quantity - itemDto.quantityToDispense },
         });
 
-        // Deduct from overall medicine stock
         await tx.medicine.update({
           where: { id: batch.medicineId },
           data: { stockQuantity: { decrement: itemDto.quantityToDispense } },
         });
 
-        // Update prescription item dispensed quantity
         const rxItem = await tx.prescriptionItem.findUnique({
           where: { id: itemDto.prescriptionItemId },
         });
@@ -158,7 +169,6 @@ export class PharmacyService {
         }
       }
 
-      // 2. Compute canonical dispensing metadata hash
       const canonicalDispensing = {
         dispensingCode,
         prescriptionCode: rx.prescriptionCode,
@@ -169,7 +179,6 @@ export class PharmacyService {
       };
       const documentHash = this.crypto.calculateObjectHash(canonicalDispensing);
 
-      // 3. Create dispensing record
       const record = await tx.dispensingRecord.create({
         data: {
           dispensingCode,
@@ -189,7 +198,6 @@ export class PharmacyService {
         include: { items: true },
       });
 
-      // 4. Update prescription status
       const newStatus = allItemsFullyDispensed
         ? PrescriptionStatus.DISPENSED
         : PrescriptionStatus.PARTIALLY_DISPENSED;
@@ -202,7 +210,6 @@ export class PharmacyService {
       return { record, newStatus, documentHash };
     });
 
-    // 5. Register dispensing transaction on Hyperledger Fabric
     const { txHash } = await this.blockchain.recordDispensing(
       rx.id,
       dispensingRecord.record.id,
@@ -211,7 +218,6 @@ export class PharmacyService {
       dto.items,
     );
 
-    // Update dispensing record with blockchain transaction ID
     const finalized = await this.prisma.dispensingRecord.update({
       where: { id: dispensingRecord.record.id },
       data: {
@@ -248,5 +254,76 @@ export class PharmacyService {
       },
       orderBy: { dispensedAt: 'desc' },
     });
+  }
+
+  /**
+   * Get incoming medicine delivery & pickup orders from patients
+   */
+  async getIncomingOrders(pharmacyId: string) {
+    return this.prisma.medicineOrder.findMany({
+      where: { pharmacyId },
+      include: {
+        patient: {
+          include: {
+            user: { select: { fullName: true, mobileNumber: true, email: true } },
+          },
+        },
+        items: true,
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+  }
+
+  /**
+   * Update status of a medicine order and dispatch delivery
+   */
+  async updateMedicineOrderStatus(
+    pharmacyId: string,
+    orderId: string,
+    dto: {
+      status: string;
+      deliveryPersonName?: string;
+      deliveryPersonContact?: string;
+      estimatedDeliveryTime?: string;
+    },
+  ) {
+    const order = await this.prisma.medicineOrder.findUnique({
+      where: { id: orderId },
+      include: {
+        patient: { include: { user: true } },
+        pharmacy: true,
+      },
+    });
+
+    if (!order || order.pharmacyId !== pharmacyId) {
+      throw new NotFoundException('Medicine order not found for this pharmacy.');
+    }
+
+    const updated = await this.prisma.medicineOrder.update({
+      where: { id: orderId },
+      data: {
+        status: dto.status,
+        ...(dto.deliveryPersonName && { deliveryPersonName: dto.deliveryPersonName }),
+        ...(dto.deliveryPersonContact && { deliveryPersonContact: dto.deliveryPersonContact }),
+        ...(dto.estimatedDeliveryTime && { estimatedDeliveryTime: dto.estimatedDeliveryTime }),
+      },
+      include: { items: true, pharmacy: true },
+    });
+
+    // Notify patient
+    await this.prisma.notification.create({
+      data: {
+        userId: order.patient.userId,
+        patientId: order.patient.id,
+        title: `Medicine Order: ${dto.status}`,
+        message: `Your medicine order ${order.orderCode} from ${order.pharmacy.pharmacyName} is now ${dto.status}.${
+          dto.deliveryPersonName ? ` Delivery Partner: ${dto.deliveryPersonName} (${dto.deliveryPersonContact}).` : ''
+        }`,
+        type: 'MEDICINE_ORDER',
+        link: '/patient',
+      },
+    });
+
+    return updated;
   }
 }

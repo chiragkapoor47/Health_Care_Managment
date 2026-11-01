@@ -15,17 +15,41 @@ import {
   Trash2,
   Clock,
   FileText,
+  Calendar,
+  Video,
+  MapPin,
+  Settings,
+  DollarSign,
+  PhoneCall,
+  Check,
+  X,
+  ExternalLink,
+  Zap,
 } from 'lucide-react';
 import { api } from '../../lib/api';
 
 export default function DoctorDashboard() {
-  const [activeTab, setActiveTab] = useState<'consultations' | 'prescriptions' | 'labOrders' | 'verify'>('consultations');
+  const [activeTab, setActiveTab] = useState<'appointments' | 'consultations' | 'prescriptions' | 'labOrders' | 'practiceSettings' | 'verify'>('appointments');
   const [stats, setStats] = useState<any>(null);
+  const [appointments, setAppointments] = useState<any[]>([]);
+  const [loadingAppointments, setLoadingAppointments] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState<any[]>([]);
   const [selectedPatient, setSelectedPatient] = useState<any>(null);
   const [patientHistory, setPatientHistory] = useState<any>(null);
   const [consentError, setConsentError] = useState<string | null>(null);
+
+  // Practice & Emergency Settings State
+  const [settings, setSettings] = useState({
+    consultationFee: 800,
+    isOnlineAvailable: true,
+    isOfflineAvailable: true,
+    isEmergencyAvailable: true,
+    availableDays: 'Mon, Tue, Wed, Thu, Fri, Sat',
+    availableTimeSlots: '09:00 AM - 01:00 PM, 05:00 PM - 09:00 PM',
+    city: 'New Delhi',
+  });
+  const [savingSettings, setSavingSettings] = useState(false);
 
   // Consultation form state
   const [symptoms, setSymptoms] = useState('');
@@ -55,6 +79,7 @@ export default function DoctorDashboard() {
 
   useEffect(() => {
     fetchStats();
+    fetchAppointments();
     fetchLabTests();
   }, []);
 
@@ -62,8 +87,32 @@ export default function DoctorDashboard() {
     try {
       const res = await api.get('/doctors/dashboard-stats');
       setStats(res.data);
+      if (res.data.settings) {
+        setSettings((prev) => ({
+          ...prev,
+          consultationFee: res.data.settings.consultationFee ? Number(res.data.settings.consultationFee) : prev.consultationFee,
+          isOnlineAvailable: res.data.settings.isOnlineAvailable ?? prev.isOnlineAvailable,
+          isOfflineAvailable: res.data.settings.isOfflineAvailable ?? prev.isOfflineAvailable,
+          isEmergencyAvailable: res.data.settings.isEmergencyAvailable ?? prev.isEmergencyAvailable,
+          availableDays: res.data.settings.availableDays || prev.availableDays,
+          availableTimeSlots: res.data.settings.availableTimeSlots || prev.availableTimeSlots,
+          city: res.data.settings.city || prev.city,
+        }));
+      }
     } catch (e) {
       console.error(e);
+    }
+  };
+
+  const fetchAppointments = async () => {
+    setLoadingAppointments(true);
+    try {
+      const res = await api.get('/doctors/appointments');
+      setAppointments(res.data);
+    } catch (e) {
+      console.error(e);
+    } finally {
+      setLoadingAppointments(false);
     }
   };
 
@@ -72,6 +121,42 @@ export default function DoctorDashboard() {
       const res = await api.get('/lab/tests');
       setLabTests(res.data);
       if (res.data.length > 0) setSelectedTestId(res.data[0].id);
+    } catch (e) {
+      console.error(e);
+    }
+  };
+
+  const handleUpdateAppointment = async (id: string, status: 'CONFIRMED' | 'REJECTED' | 'COMPLETED', notes?: string) => {
+    try {
+      await api.patch(`/doctors/appointments/${id}`, { status, doctorNotes: notes });
+      alert(`Appointment marked as ${status}! Patient has been notified.`);
+      fetchAppointments();
+      fetchStats();
+    } catch (err: any) {
+      alert(err.response?.data?.message || 'Failed to update appointment status');
+    }
+  };
+
+  const handleSaveSettings = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingSettings(true);
+    try {
+      await api.patch('/doctors/settings', settings);
+      alert('Practice and Emergency Settings saved successfully!');
+      fetchStats();
+    } catch (err: any) {
+      alert(err.response?.data?.message || 'Failed to update settings');
+    } finally {
+      setSavingSettings(false);
+    }
+  };
+
+  const handleToggleEmergency = async () => {
+    const updated = !settings.isEmergencyAvailable;
+    setSettings((prev) => ({ ...prev, isEmergencyAvailable: updated }));
+    try {
+      await api.patch('/doctors/settings', { isEmergencyAvailable: updated });
+      fetchStats();
     } catch (e) {
       console.error(e);
     }
@@ -202,29 +287,52 @@ export default function DoctorDashboard() {
           </div>
         </div>
 
-        {/* Stats Row */}
+        {/* Emergency Indicator & Toggle */}
         <div className="flex items-center space-x-3">
-          <div className="bg-slate-900 border border-slate-800 px-3.5 py-1.5 rounded-xl text-center">
-            <div className="text-xs text-slate-400">Consultations</div>
-            <div className="text-base font-bold text-teal-400">{stats?.totalConsultations || 1}</div>
+          <button
+            onClick={handleToggleEmergency}
+            className={`flex items-center space-x-2 px-3 py-1.5 rounded-xl border text-xs font-semibold transition-all ${
+              settings.isEmergencyAvailable
+                ? 'bg-rose-950/70 border-rose-600 text-rose-300 shadow-md shadow-rose-900/40 animate-pulse'
+                : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-white'
+            }`}
+          >
+            <Zap className={`w-4 h-4 ${settings.isEmergencyAvailable ? 'text-rose-400' : 'text-slate-500'}`} />
+            <span>
+              {settings.isEmergencyAvailable ? 'Emergency Ready: Active' : 'Emergency Mode: Off'}
+            </span>
+          </button>
+        </div>
+
+        {/* Stats Row */}
+        <div className="flex flex-wrap items-center gap-2.5">
+          <div className="bg-slate-900 border border-slate-800 px-3 py-1.5 rounded-xl text-center">
+            <div className="text-[10px] text-slate-400 uppercase tracking-wider">Earnings</div>
+            <div className="text-sm font-bold text-emerald-400">₹{stats?.totalEarnings || 0}</div>
           </div>
-          <div className="bg-slate-900 border border-slate-800 px-3.5 py-1.5 rounded-xl text-center">
-            <div className="text-xs text-slate-400">Prescriptions</div>
-            <div className="text-base font-bold text-sky-400">{stats?.totalPrescriptions || 1}</div>
+          <div className="bg-slate-900 border border-slate-800 px-3 py-1.5 rounded-xl text-center">
+            <div className="text-[10px] text-slate-400 uppercase tracking-wider">Pending Appts</div>
+            <div className="text-sm font-bold text-amber-400">{stats?.pendingAppointmentsCount || 0}</div>
           </div>
-          <div className="bg-slate-900 border border-slate-800 px-3.5 py-1.5 rounded-xl text-center">
-            <div className="text-xs text-slate-400">Lab Orders</div>
-            <div className="text-base font-bold text-indigo-400">{stats?.totalLabOrders || 1}</div>
+          <div className="bg-slate-900 border border-slate-800 px-3 py-1.5 rounded-xl text-center">
+            <div className="text-[10px] text-slate-400 uppercase tracking-wider">Consultations</div>
+            <div className="text-sm font-bold text-teal-400">{stats?.totalConsultations || 1}</div>
+          </div>
+          <div className="bg-slate-900 border border-slate-800 px-3 py-1.5 rounded-xl text-center">
+            <div className="text-[10px] text-slate-400 uppercase tracking-wider">Prescriptions</div>
+            <div className="text-sm font-bold text-sky-400">{stats?.totalPrescriptions || 1}</div>
           </div>
         </div>
       </div>
 
       {/* Navigation Tabs */}
-      <div className="flex space-x-2 border-b border-slate-800 mt-6">
+      <div className="flex space-x-2 border-b border-slate-800 mt-6 overflow-x-auto pb-1">
         {[
-          { key: 'consultations', label: 'Patient EMR & Consultations', icon: Users },
+          { key: 'appointments', label: 'Appointments & Consults', icon: Calendar },
+          { key: 'consultations', label: 'Patient EMR & Notes', icon: Users },
           { key: 'prescriptions', label: 'Electronic Prescription (Rx)', icon: FilePlus },
           { key: 'labOrders', label: 'Order Diagnostic Tests', icon: FlaskConical },
+          { key: 'practiceSettings', label: 'Practice & Emergency Settings', icon: Settings },
           { key: 'verify', label: 'Verify Documents', icon: ShieldCheck },
         ].map((tab) => {
           const Icon = tab.icon;
@@ -233,7 +341,7 @@ export default function DoctorDashboard() {
             <button
               key={tab.key}
               onClick={() => setActiveTab(tab.key as any)}
-              className={`flex items-center space-x-2 px-4 py-2.5 text-xs font-semibold rounded-t-xl transition-all border-b-2 ${
+              className={`flex items-center space-x-2 px-3.5 py-2.5 text-xs font-semibold rounded-t-xl transition-all border-b-2 whitespace-nowrap ${
                 isActive
                   ? 'border-teal-400 text-teal-400 bg-slate-900'
                   : 'border-transparent text-slate-400 hover:text-slate-200'
@@ -248,6 +356,151 @@ export default function DoctorDashboard() {
 
       {/* Main Workspace Body */}
       <div className="mt-6">
+        {/* Tab 1: Appointments Management */}
+        {activeTab === 'appointments' && (
+          <div className="space-y-6">
+            <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5">
+              <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center pb-4 border-b border-slate-800 gap-2">
+                <div>
+                  <h2 className="text-base font-bold text-white">Patient Appointment Schedule</h2>
+                  <p className="text-xs text-slate-400">
+                    Review incoming appointment requests, accept/reject consultations, or launch live telehealth video rooms.
+                  </p>
+                </div>
+                <button
+                  onClick={fetchAppointments}
+                  className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl text-xs font-semibold"
+                >
+                  Refresh
+                </button>
+              </div>
+
+              {loadingAppointments ? (
+                <div className="p-8 text-center text-xs text-slate-400">Loading appointments schedule...</div>
+              ) : appointments.length === 0 ? (
+                <div className="p-8 text-center text-xs text-slate-400">
+                  No appointments scheduled yet. Patients booking online or offline consultations will appear here.
+                </div>
+              ) : (
+                <div className="divide-y divide-slate-800/80 mt-2">
+                  {appointments.map((appt) => (
+                    <div key={appt.id} className="py-4 flex flex-col md:flex-row md:items-center justify-between gap-4">
+                      <div className="space-y-1.5 flex-1">
+                        <div className="flex items-center space-x-3">
+                          <span className="font-bold text-white text-sm">
+                            {appt.patient?.user?.fullName || 'Rahul Sharma'}
+                          </span>
+                          <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-slate-800 text-slate-300">
+                            {appt.patient?.patientIdCode || 'PAT-2026-8941'}
+                          </span>
+                          <span
+                            className={`text-[10px] px-2 py-0.5 rounded font-bold uppercase tracking-wider ${
+                              appt.status === 'CONFIRMED'
+                                ? 'bg-emerald-950 text-emerald-400 border border-emerald-800'
+                                : appt.status === 'SCHEDULED'
+                                ? 'bg-amber-950 text-amber-400 border border-amber-800'
+                                : appt.status === 'COMPLETED'
+                                ? 'bg-sky-950 text-sky-400 border border-sky-800'
+                                : 'bg-rose-950 text-rose-400 border border-rose-800'
+                            }`}
+                          >
+                            {appt.status}
+                          </span>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-400">
+                          <span className="flex items-center space-x-1">
+                            <Clock className="w-3.5 h-3.5 text-teal-400" />
+                            <span>
+                              {new Date(appt.scheduledDate).toLocaleDateString('en-IN', {
+                                weekday: 'short',
+                                day: 'numeric',
+                                month: 'short',
+                                year: 'numeric',
+                              })}{' '}
+                              • {appt.scheduledTimeSlot}
+                            </span>
+                          </span>
+
+                          <span className="flex items-center space-x-1">
+                            {appt.consultationType === 'ONLINE' ? (
+                              <span className="text-sky-400 flex items-center space-x-1">
+                                <Video className="w-3.5 h-3.5" />
+                                <span>Online Video Tele-Consult</span>
+                              </span>
+                            ) : (
+                              <span className="text-teal-400 flex items-center space-x-1">
+                                <MapPin className="w-3.5 h-3.5" />
+                                <span>In-Clinic Consultation</span>
+                              </span>
+                            )}
+                          </span>
+
+                          <span className="text-emerald-400 font-semibold">
+                            Fee: ₹{Number(appt.consultationFee || 0)} ({appt.paymentStatus || 'PAID'})
+                          </span>
+                        </div>
+
+                        {appt.reason && (
+                          <div className="text-xs text-slate-300 bg-slate-950/60 p-2 rounded-lg border border-slate-800">
+                            <strong>Reason:</strong> {appt.reason}
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Action buttons */}
+                      <div className="flex flex-wrap items-center gap-2">
+                        {appt.consultationType === 'ONLINE' && appt.meetingLink && (
+                          <a
+                            href={appt.meetingLink}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="flex items-center space-x-1.5 px-3 py-1.5 bg-sky-600 hover:bg-sky-500 text-white rounded-xl text-xs font-semibold shadow-md"
+                          >
+                            <Video className="w-3.5 h-3.5" />
+                            <span>Launch Telehealth Video</span>
+                            <ExternalLink className="w-3 h-3" />
+                          </a>
+                        )}
+
+                        {appt.status === 'SCHEDULED' && (
+                          <>
+                            <button
+                              onClick={() => handleUpdateAppointment(appt.id, 'CONFIRMED')}
+                              className="flex items-center space-x-1 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-semibold"
+                            >
+                              <Check className="w-3.5 h-3.5" />
+                              <span>Accept</span>
+                            </button>
+                            <button
+                              onClick={() => handleUpdateAppointment(appt.id, 'REJECTED', 'Schedule conflict')}
+                              className="flex items-center space-x-1 px-3 py-1.5 bg-rose-900/60 hover:bg-rose-800 text-rose-200 rounded-xl text-xs font-semibold"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                              <span>Reject</span>
+                            </button>
+                          </>
+                        )}
+
+                        {appt.status === 'CONFIRMED' && (
+                          <button
+                            onClick={() => handleUpdateAppointment(appt.id, 'COMPLETED')}
+                            className="flex items-center space-x-1 px-3 py-1.5 bg-teal-600 hover:bg-teal-500 text-white rounded-xl text-xs font-semibold"
+                          >
+                            <CheckCircle2 className="w-3.5 h-3.5" />
+                            <span>Complete Consultation</span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* Tab 2: Consultations & EMR */}
         {activeTab === 'consultations' && (
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
             {/* Left: Patient Search & List */}
@@ -266,7 +519,7 @@ export default function DoctorDashboard() {
                 </button>
               </form>
 
-              {/* Quick pre-seeded patient launcher */}
+              {/* Quick demo patient launcher */}
               <div className="mb-4 p-2.5 bg-slate-950 border border-slate-800 rounded-xl text-xs">
                 <div className="text-[11px] text-slate-400 font-semibold mb-1">Demo Patient:</div>
                 <button
@@ -416,7 +669,7 @@ export default function DoctorDashboard() {
                     <button
                       type="submit"
                       disabled={savingConsultation}
-                      className="px-5 py-2.5 bg-teal-500 hover:bg-teal-400 text-white font-semibold rounded-xl transition-all"
+                      className="px-5 py-2.5 bg-teal-500 hover:bg-teal-400 text-white font-semibold rounded-xl transition-all shadow-md"
                     >
                       {savingConsultation ? 'Recording on Ledger...' : 'Commit Consultation to Blockchain'}
                     </button>
@@ -427,7 +680,7 @@ export default function DoctorDashboard() {
           </div>
         )}
 
-        {/* E-Prescription Tab */}
+        {/* Tab 3: Electronic Prescription */}
         {activeTab === 'prescriptions' && (
           <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6">
             <h2 className="text-base font-bold text-white mb-2">Create Cryptographically Anchored E-Prescription</h2>
@@ -588,7 +841,7 @@ export default function DoctorDashboard() {
           </div>
         )}
 
-        {/* Order Lab Tests Tab */}
+        {/* Tab 4: Order Lab Tests */}
         {activeTab === 'labOrders' && (
           <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6">
             <h2 className="text-base font-bold text-white mb-2">Order Diagnostic Pathology Test</h2>
@@ -626,7 +879,7 @@ export default function DoctorDashboard() {
               <button
                 type="submit"
                 disabled={!selectedPatient}
-                className="px-6 py-2.5 bg-teal-500 hover:bg-teal-400 text-white font-semibold rounded-xl text-xs transition-all"
+                className="px-6 py-2.5 bg-teal-500 hover:bg-teal-400 text-white font-semibold rounded-xl text-xs transition-all shadow-md"
               >
                 Send Test Requisition to Lab
               </button>
@@ -635,7 +888,143 @@ export default function DoctorDashboard() {
           </div>
         )}
 
-        {/* Document Verification Tab */}
+        {/* Tab 5: Practice & Emergency Settings */}
+        {activeTab === 'practiceSettings' && (
+          <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 max-w-3xl">
+            <div className="flex items-center space-x-3 pb-4 border-b border-slate-800 mb-6">
+              <div className="w-10 h-10 rounded-xl bg-teal-500/10 border border-teal-500/30 text-teal-400 flex items-center justify-center">
+                <Settings className="w-5 h-5" />
+              </div>
+              <div>
+                <h2 className="text-base font-bold text-white">Consultation Fees & Availability Configuration</h2>
+                <p className="text-xs text-slate-400">
+                  Configure your consultation pricing, online/clinic modes, available time slots, and emergency status.
+                </p>
+              </div>
+            </div>
+
+            <form onSubmit={handleSaveSettings} className="space-y-6 text-xs">
+              {/* Emergency Availability Toggle */}
+              <div className="p-4 bg-slate-950 border border-rose-900/60 rounded-xl flex items-center justify-between">
+                <div>
+                  <div className="text-sm font-bold text-rose-300 flex items-center space-x-2">
+                    <Zap className="w-4 h-4 text-rose-400" />
+                    <span>Immediate Emergency Consultations</span>
+                  </div>
+                  <p className="text-xs text-slate-400 mt-0.5">
+                    When enabled, patients searching for urgent medical assistance can discover you under Emergency Doctors for immediate tele-triage.
+                  </p>
+                </div>
+                <label className="relative inline-flex items-center cursor-pointer ml-4">
+                  <input
+                    type="checkbox"
+                    checked={settings.isEmergencyAvailable}
+                    onChange={(e) => setSettings({ ...settings, isEmergencyAvailable: e.target.checked })}
+                    className="sr-only peer"
+                  />
+                  <div className="w-11 h-6 bg-slate-800 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-rose-600"></div>
+                </label>
+              </div>
+
+              {/* Consultation Charges */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-slate-300 font-medium mb-1 flex items-center space-x-1">
+                    <DollarSign className="w-3.5 h-3.5 text-emerald-400" />
+                    <span>Consultation Fee (₹ INR)</span>
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="50"
+                    required
+                    value={settings.consultationFee}
+                    onChange={(e) => setSettings({ ...settings, consultationFee: Number(e.target.value) })}
+                    className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white text-xs focus:outline-none focus:border-teal-500 font-semibold"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-slate-300 font-medium mb-1 flex items-center space-x-1">
+                    <MapPin className="w-3.5 h-3.5 text-teal-400" />
+                    <span>Practice City</span>
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={settings.city}
+                    onChange={(e) => setSettings({ ...settings, city: e.target.value })}
+                    className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white text-xs focus:outline-none focus:border-teal-500"
+                  />
+                </div>
+              </div>
+
+              {/* Consultation Modes */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <label className="p-3 bg-slate-950 border border-slate-800 rounded-xl flex items-center space-x-3 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={settings.isOnlineAvailable}
+                    onChange={(e) => setSettings({ ...settings, isOnlineAvailable: e.target.checked })}
+                    className="w-4 h-4 text-teal-500 rounded bg-slate-900 border-slate-700"
+                  />
+                  <div>
+                    <span className="font-bold text-white block">Enable Online Video Consults</span>
+                    <span className="text-[11px] text-slate-400">Patients can book video appointments with automated links.</span>
+                  </div>
+                </label>
+
+                <label className="p-3 bg-slate-950 border border-slate-800 rounded-xl flex items-center space-x-3 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={settings.isOfflineAvailable}
+                    onChange={(e) => setSettings({ ...settings, isOfflineAvailable: e.target.checked })}
+                    className="w-4 h-4 text-teal-500 rounded bg-slate-900 border-slate-700"
+                  />
+                  <div>
+                    <span className="font-bold text-white block">Enable In-Clinic Visits</span>
+                    <span className="text-[11px] text-slate-400">Patients can book physical consultations at your clinic.</span>
+                  </div>
+                </label>
+              </div>
+
+              {/* Working Days & Hours */}
+              <div className="space-y-4">
+                <div>
+                  <label className="block text-slate-300 font-medium mb-1">Available Consultation Days</label>
+                  <input
+                    type="text"
+                    value={settings.availableDays}
+                    onChange={(e) => setSettings({ ...settings, availableDays: e.target.value })}
+                    placeholder="e.g. Mon, Tue, Wed, Thu, Fri, Sat"
+                    className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white text-xs focus:outline-none focus:border-teal-500"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-slate-300 font-medium mb-1">Available Consultation Time Slots</label>
+                  <input
+                    type="text"
+                    value={settings.availableTimeSlots}
+                    onChange={(e) => setSettings({ ...settings, availableTimeSlots: e.target.value })}
+                    placeholder="e.g. 09:00 AM - 01:00 PM, 05:00 PM - 09:00 PM"
+                    className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white text-xs focus:outline-none focus:border-teal-500"
+                  />
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                disabled={savingSettings}
+                className="px-6 py-2.5 bg-teal-500 hover:bg-teal-400 text-white font-semibold rounded-xl text-xs transition-all shadow-md"
+              >
+                {savingSettings ? 'Saving Settings...' : 'Save Practice & Availability Settings'}
+              </button>
+            </form>
+          </div>
+        )}
+
+        {/* Tab 6: Document Verification */}
         {activeTab === 'verify' && (
           <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 max-w-2xl">
             <h2 className="text-base font-bold text-white mb-2">Verify Medical Document Integrity</h2>
@@ -653,7 +1042,7 @@ export default function DoctorDashboard() {
               />
               <button
                 onClick={handleVerifyDoc}
-                className="px-4 py-2 bg-teal-500 hover:bg-teal-400 text-white font-semibold rounded-xl text-xs"
+                className="px-4 py-2 bg-teal-500 hover:bg-teal-400 text-white font-semibold rounded-xl text-xs shadow-md"
               >
                 Verify
               </button>

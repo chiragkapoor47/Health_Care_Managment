@@ -228,6 +228,18 @@ export class LabService {
       },
     });
 
+    // Notify patient
+    await this.prisma.notification.create({
+      data: {
+        userId: order.patient.userId,
+        patientId: order.patient.id,
+        title: 'Diagnostic Report Ready',
+        message: `Your verified report for ${order.test.testName} from ${order.laboratory.labName} is finalized and anchored on blockchain (Code: ${reportCode}).`,
+        type: 'LAB_REPORT',
+        link: '/patient',
+      },
+    });
+
     return updated;
   }
 
@@ -295,6 +307,29 @@ export class LabService {
         report: { include: { results: true } },
       },
       orderBy: { orderedAt: 'desc' },
+    });
+  }
+
+  /**
+   * Update laboratory parameters (home collection availability, fee, operating hours)
+   */
+  async updateLabSettings(
+    labId: string,
+    dto: {
+      homeCollectionAvailable?: boolean;
+      homeCollectionFee?: number;
+      operatingHours?: string;
+      city?: string;
+    },
+  ) {
+    return this.prisma.laboratoryProfile.update({
+      where: { id: labId },
+      data: {
+        ...(dto.homeCollectionAvailable !== undefined && { homeCollectionAvailable: dto.homeCollectionAvailable }),
+        ...(dto.homeCollectionFee !== undefined && { homeCollectionFee: dto.homeCollectionFee }),
+        ...(dto.operatingHours && { operatingHours: dto.operatingHours }),
+        ...(dto.city && { city: dto.city }),
+      },
     });
   }
 }

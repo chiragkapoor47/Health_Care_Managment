@@ -11,7 +11,7 @@ export class AdminService {
   ) {}
 
   /**
-   * Platform Overview Statistics
+   * Platform Overview Statistics across all 5 Healthcare Stakeholders
    */
   async getPlatformStats() {
     const [
@@ -25,7 +25,11 @@ export class AdminService {
       pendingPharmacies,
       totalPrescriptions,
       totalLabOrders,
+      totalAppointments,
+      totalMedicineOrders,
       totalBlockchainTx,
+      medicineOrders,
+      appointments,
     ] = await Promise.all([
       this.prisma.user.count(),
       this.prisma.patientProfile.count(),
@@ -37,8 +41,16 @@ export class AdminService {
       this.prisma.pharmacyProfile.count({ where: { approvalStatus: ApprovalStatus.PENDING } }),
       this.prisma.prescription.count(),
       this.prisma.labOrder.count(),
+      this.prisma.appointment.count(),
+      this.prisma.medicineOrder.count(),
       this.prisma.blockchainTransaction.count(),
+      this.prisma.medicineOrder.findMany({ select: { totalAmount: true } }),
+      this.prisma.appointment.findMany({ select: { consultationFee: true } }),
     ]);
+
+    const totalPharmacyRevenue = medicineOrders.reduce((acc, o) => acc + Number(o.totalAmount), 0);
+    const totalConsultationRevenue = appointments.reduce((acc, a) => acc + Number(a.consultationFee), 0);
+    const totalPlatformRevenue = totalPharmacyRevenue + totalConsultationRevenue;
 
     return {
       totalUsers,
@@ -54,6 +66,9 @@ export class AdminService {
       },
       totalPrescriptions,
       totalLabOrders,
+      totalAppointments,
+      totalMedicineOrders,
+      totalPlatformRevenue,
       totalBlockchainTx,
     };
   }
@@ -131,6 +146,51 @@ export class AdminService {
   }
 
   /**
+   * Centralized appointment monitoring across all clinicians
+   */
+  async getAllAppointments() {
+    return this.prisma.appointment.findMany({
+      include: {
+        patient: { include: { user: true } },
+        doctor: { include: { user: true } },
+      },
+      orderBy: { scheduledDate: 'desc' },
+      take: 50,
+    });
+  }
+
+  /**
+   * Centralized lab orders monitoring across all diagnostic facilities
+   */
+  async getAllLabOrders() {
+    return this.prisma.labOrder.findMany({
+      include: {
+        patient: { include: { user: true } },
+        doctor: { include: { user: true } },
+        laboratory: true,
+        test: true,
+      },
+      orderBy: { orderedAt: 'desc' },
+      take: 50,
+    });
+  }
+
+  /**
+   * Centralized medicine orders monitoring across all pharmacies
+   */
+  async getAllMedicineOrders() {
+    return this.prisma.medicineOrder.findMany({
+      include: {
+        patient: { include: { user: true } },
+        pharmacy: true,
+        items: true,
+      },
+      orderBy: { createdAt: 'desc' },
+      take: 50,
+    });
+  }
+
+  /**
    * Explore on-chain transactions directly from the ledger
    */
   async getBlockchainTransactions() {
@@ -151,7 +211,7 @@ export class AdminService {
   }
 
   /**
-   * List all registered platform users
+   * All registered users with role-specific profile IDs
    */
   async getAllUsers() {
     return this.prisma.user.findMany({

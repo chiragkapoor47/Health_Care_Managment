@@ -113,6 +113,11 @@ export class DoctorsService {
       { diagnosis: dto.diagnosisText },
     );
 
+    await this.prisma.doctorProfile.update({
+      where: { id: doctorId },
+      data: { totalConsultationsCount: { increment: 1 } },
+    });
+
     return this.prisma.consultation.update({
       where: { id: consultation.id },
       data: { blockchainTxId: txHash },
@@ -124,15 +129,121 @@ export class DoctorsService {
   }
 
   /**
+   * Get all appointments for a doctor
+   */
+  async getDoctorAppointments(doctorId: string) {
+    return this.prisma.appointment.findMany({
+      where: { doctorId },
+      include: {
+        patient: {
+          include: {
+            user: { select: { fullName: true, mobileNumber: true, email: true } },
+          },
+        },
+      },
+      orderBy: { scheduledDate: 'desc' },
+    });
+  }
+
+  /**
+   * Accept, reject, or complete appointment
+   */
+  async updateAppointmentStatus(
+    doctorId: string,
+    appointmentId: string,
+    status: 'CONFIRMED' | 'REJECTED' | 'COMPLETED' | 'CANCELLED',
+    doctorNotes?: string,
+  ) {
+    const appointment = await this.prisma.appointment.findUnique({
+      where: { id: appointmentId },
+      include: {
+        patient: { include: { user: true } },
+        doctor: { include: { user: true } },
+      },
+    });
+
+    if (!appointment || appointment.doctorId !== doctorId) {
+      throw new NotFoundException('Appointment not found for this clinician.');
+    }
+
+    const updated = await this.prisma.appointment.update({
+      where: { id: appointmentId },
+      data: {
+        status,
+        doctorNotes: doctorNotes || appointment.doctorNotes,
+      },
+    });
+
+    // Notify Patient
+    await this.prisma.notification.create({
+      data: {
+        userId: appointment.patient.userId,
+        patientId: appointment.patient.id,
+        title: `Appointment ${status}`,
+        message: `Dr. ${appointment.doctor.user.fullName} has marked your appointment as ${status}.${
+          doctorNotes ? ` Notes: ${doctorNotes}` : ''
+        }`,
+        type: 'APPOINTMENT',
+        link: '/patient',
+      },
+    });
+
+    return updated;
+  }
+
+  /**
+   * Update doctor practice settings, consultation fees, and emergency availability
+   */
+  async updateDoctorSettings(
+    doctorId: string,
+    dto: {
+      consultationFee?: number;
+      isOnlineAvailable?: boolean;
+      isOfflineAvailable?: boolean;
+      isEmergencyAvailable?: boolean;
+      availableDays?: string;
+      availableTimeSlots?: string;
+      city?: string;
+    },
+  ) {
+    return this.prisma.doctorProfile.update({
+      where: { id: doctorId },
+      data: {
+        ...(dto.consultationFee !== undefined && { consultationFee: dto.consultationFee }),
+        ...(dto.isOnlineAvailable !== undefined && { isOnlineAvailable: dto.isOnlineAvailable }),
+        ...(dto.isOfflineAvailable !== undefined && { isOfflineAvailable: dto.isOfflineAvailable }),
+        ...(dto.isEmergencyAvailable !== undefined && { isEmergencyAvailable: dto.isEmergencyAvailable }),
+        ...(dto.availableDays && { availableDays: dto.availableDays }),
+        ...(dto.availableTimeSlots && { availableTimeSlots: dto.availableTimeSlots }),
+        ...(dto.city && { city: dto.city }),
+      },
+    });
+  }
+
+  /**
    * Doctor Dashboard Statistics
    */
   async getDashboardStats(doctorId: string) {
-    const [totalConsultations, totalPrescriptions, totalLabOrders, activePatients] = await Promise.all([
+    const [
+      totalConsultations,
+      totalPrescriptions,
+      totalLabOrders,
+      activePatients,
+      pendingAppointmentsCount,
+      confirmedAppointments,
+    ] = await Promise.all([
       this.prisma.consultation.count({ where: { doctorId } }),
       this.prisma.prescription.count({ where: { doctorId } }),
       this.prisma.labOrder.count({ where: { doctorId } }),
       this.prisma.consent.count({ where: { doctorId, status: 'ACTIVE' } }),
+      this.prisma.appointment.count({ where: { doctorId, status: 'SCHEDULED' } }),
+      this.prisma.appointment.findMany({
+        where: { doctorId, status: 'CONFIRMED' },
+        select: { consultationFee: true },
+      }),
     ]);
+
+    const totalEarnings = confirmedAppointments.reduce((sum, a) => sum + Number(a.consultationFee), 0);
 
     const recentConsultations = await this.prisma.consultation.findMany({
       where: { doctorId },
@@ -141,12 +252,28 @@ export class DoctorsService {
       take: 5,
     });
 
+    const doctorProfile = await this.prisma.doctorProfile.findUnique({
+      where: { id: doctorId },
+      select: {
+        isEmergencyAvailable: true,
+        isOnlineAvailable: true,
+        isOfflineAvailable: true,
+        consultationFee: true,
+        availableDays: true,
+        availableTimeSlots: true,
+        city: true,
+      },
+    });
+
     return {
       totalConsultations,
       totalPrescriptions,
       totalLabOrders,
       activePatients,
+      pendingAppointmentsCount,
+      totalEarnings,
       recentConsultations,
+      settings: doctorProfile,
     };
   }
 }
