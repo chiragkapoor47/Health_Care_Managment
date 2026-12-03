@@ -49,10 +49,7 @@ services:
         generateValue: true
       # Automatically links to the AI Service web service
       - key: AI_SERVICE_URL
-        fromService:
-          type: web
-          name: aegishealth-ai-service
-          property: host
+        value: https://aegishealth-ai-service.onrender.com
 
   # -----------------------------------------------------------------------
   # 3. Next.js Web Application (Multi-Stakeholder Dashboards)
@@ -67,9 +64,6 @@ services:
     startCommand: npm run start
     healthCheckPath: /
     envVars:
-      # Automatically links to the Backend web service
+      # Links to the public Backend REST API URL
       - key: NEXT_PUBLIC_API_URL
-        fromService:
-          type: web
-          name: aegishealth-backend
-          property: host
+        value: https://aegishealth-backend.onrender.com

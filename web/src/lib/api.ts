@@ -1,6 +1,18 @@
 import axios from 'axios';
 
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000';
+function resolveApiBase(): string {
+  const raw = (process.env.NEXT_PUBLIC_API_URL || '').trim();
+  if (!raw) return 'http://localhost:4000';
+  if (raw.startsWith('http://') || raw.startsWith('https://')) {
+    return raw.replace(/\/+$/, '');
+  }
+  if (!raw.includes('.') && !raw.includes(':')) {
+    return `https://${raw}.onrender.com`;
+  }
+  return `https://${raw.replace(/\/+$/, '')}`;
+}
+
+const API_BASE = resolveApiBase();
 
 export const api = axios.create({
   baseURL: API_BASE,
