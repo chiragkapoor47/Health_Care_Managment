@@ -1,0 +1,43 @@
+{
+  "appId": "com.medchain.healthcare",
+  "appName": "MedChain",
+  "webDir": "www",
+  "server": {
+    "url": "https://aegishealth-web.onrender.com",
+    "cleartext": false,
+    "androidScheme": "https",
+    "errorPath": "offline.html",
+    "allowNavigation": [
+      "aegishealth-web.onrender.com",
+      "aegishealth-backend.onrender.com",
+      "aegishealth-ai-service.onrender.com",
+      "*.supabase.co",
+      "telehealth.healthcare.gov"
+    ]
+  },
+  "plugins": {
+    "SplashScreen": {
+      "launchShowDuration": 1800,
+      "launchAutoHide": true,
+      "backgroundColor": "#020617",
+      "androidSplashResourceName": "splash",
+      "androidScaleType": "CENTER_CROP",
+      "showSpinner": true,
+      "spinnerColor": "#14b8a6"
+    },
+    "StatusBar": {
+      "style": "DARK",
+      "backgroundColor": "#020617",
+      "overlaysWebView": false
+    },
+    "LocalNotifications": {
+      "smallIcon": "ic_stat_medchain",
+      "iconColor": "#14b8a6"
+    }
+  },
+  "android": {
+    "allowMixedContent": false,
+    "captureInput": true,
+    "webContentsDebuggingEnabled": false
+  }
+}
