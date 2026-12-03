@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { ShieldCheck, UserCheck, Activity, LogOut, Bot, Sparkles } from 'lucide-react';
 import { DEMO_ACCOUNTS, api } from '../lib/api';
+import { signOutSupabase } from '../lib/supabase';
 
 export default function Navbar() {
   const router = useRouter();
@@ -40,7 +41,8 @@ export default function Navbar() {
     }
   };
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
+    await signOutSupabase();
     localStorage.removeItem('ehr_token');
     localStorage.removeItem('ehr_user');
     setCurrentUser(null);

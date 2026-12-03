@@ -12,10 +12,32 @@ const supabaseAnonKey =
 
 export const supabase = createClient(supabaseUrl, supabaseAnonKey);
 
-/**
- * Supabase Differentiated Stakeholder Authentication Helpers
- */
+export type StakeholderRole = 'PATIENT' | 'DOCTOR' | 'LAB_STAFF' | 'PHARMACIST' | 'SUPER_ADMIN';
 
+/**
+ * 1. Patient: Passwordless Email OTP via Supabase Auth
+ */
+export async function signInWithSupabaseEmailOtp(email: string) {
+  return supabase.auth.signInWithOtp({
+    email,
+    options: {
+      shouldCreateUser: true,
+      data: { role: 'PATIENT' },
+    },
+  });
+}
+
+export async function verifySupabaseEmailOtp(email: string, token: string) {
+  return supabase.auth.verifyOtp({
+    email,
+    token,
+    type: 'email',
+  });
+}
+
+/**
+ * 2. Patient: Phone SMS OTP via Supabase Auth (requires SMS provider configured)
+ */
 export async function signInPatientWithSupabaseOtp(mobileNumber: string) {
   return supabase.auth.signInWithOtp({
     phone: mobileNumber,
@@ -30,30 +52,50 @@ export async function verifyPatientSupabaseOtp(mobileNumber: string, token: stri
   });
 }
 
-export async function signInDoctorWithSupabase(email: string, password: string) {
+/**
+ * 3. Role-Based Email + Password Login via Supabase Auth
+ *    Used for Doctors, Pathology Labs, Pharmacies, and Super Admins (and Patients with password)
+ */
+export async function signInRoleWithSupabasePassword(email: string, password: string) {
   return supabase.auth.signInWithPassword({
     email,
     password,
   });
 }
 
-export async function signInLabWithSupabase(email: string, password: string) {
-  return supabase.auth.signInWithPassword({
-    email,
-    password,
+/**
+ * 4. Role-Specific Registration via Supabase Auth (sets user_metadata.role for triggers & RLS)
+ */
+export async function signUpRoleWithSupabase(params: {
+  email: string;
+  password: string;
+  role: Exclude<StakeholderRole, 'SUPER_ADMIN'>;
+  metadata: Record<string, any>;
+}) {
+  return supabase.auth.signUp({
+    email: params.email,
+    password: params.password,
+    options: {
+      data: {
+        role: params.role,
+        ...params.metadata,
+      },
+    },
   });
 }
 
-export async function signInPharmacyWithSupabase(email: string, password: string) {
-  return supabase.auth.signInWithPassword({
-    email,
-    password,
-  });
+/**
+ * 5. Sign Out from Supabase Auth
+ */
+export async function signOutSupabase() {
+  try {
+    await supabase.auth.signOut();
+  } catch {
+    // Ignore if no active Supabase session
+  }
 }
 
-export async function signInAdminWithSupabase(email: string, password: string) {
-  return supabase.auth.signInWithPassword({
-    email,
-    password,
-  });
-}
+export const signInDoctorWithSupabase = signInRoleWithSupabasePassword;
+export const signInLabWithSupabase = signInRoleWithSupabasePassword;
+export const signInPharmacyWithSupabase = signInRoleWithSupabasePassword;
+export const signInAdminWithSupabase = signInRoleWithSupabasePassword;

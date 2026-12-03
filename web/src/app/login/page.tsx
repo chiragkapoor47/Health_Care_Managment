@@ -12,15 +12,40 @@ import {
   Copy,
   Check,
   Sparkles,
+  Cloud,
+  KeyRound,
+  UserPlus,
 } from 'lucide-react';
 import { api, DEMO_ACCOUNTS } from '../../lib/api';
+import {
+  signInWithSupabaseEmailOtp,
+  verifySupabaseEmailOtp,
+  signInRoleWithSupabasePassword,
+  signUpRoleWithSupabase,
+  StakeholderRole,
+} from '../../lib/supabase';
 
 export default function LoginPage() {
   const router = useRouter();
   const [roleTab, setRoleTab] = useState<'PATIENT' | 'DOCTOR' | 'LAB' | 'PHARMACY' | 'ADMIN'>('PATIENT');
+  const [authMode, setAuthMode] = useState<'ROLE_ID' | 'SUPABASE'>('ROLE_ID');
+  const [supabaseAction, setSupabaseAction] = useState<'SIGNIN' | 'SIGNUP'>('SIGNIN');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+
+  // Supabase Auth Form State (Role-specific)
+  const [sbEmail, setSbEmail] = useState('');
+  const [sbPassword, setSbPassword] = useState('');
+  const [sbFullName, setSbFullName] = useState('');
+  const [sbMobile, setSbMobile] = useState('+91-9876543210');
+  const [sbPatientOtpMode, setSbPatientOtpMode] = useState(true);
+  const [sbEmailOtpSent, setSbEmailOtpSent] = useState(false);
+  const [sbEmailOtpCode, setSbEmailOtpCode] = useState('');
+  const [sbSecondaryCode, setSbSecondaryCode] = useState('246810');
+  const [sbExtraField1, setSbExtraField1] = useState(''); // Medical Reg / Lab License / Drug License / ABHA
+  const [sbExtraField2, setSbExtraField2] = useState(''); // Hospital / Lab Name / Pharmacy Name / Specialization
 
   // 1. Patient Form State
   const [patientId, setPatientId] = useState('PAT-2026-8941');
@@ -165,6 +190,140 @@ export default function LoginPage() {
     }
   };
 
+  const mapTabToStakeholderRole = (): StakeholderRole => {
+    if (roleTab === 'LAB') return 'LAB_STAFF';
+    if (roleTab === 'PHARMACY') return 'PHARMACIST';
+    if (roleTab === 'ADMIN') return 'SUPER_ADMIN';
+    return roleTab;
+  };
+
+  const mapRoleToPath = (role: StakeholderRole): string => {
+    switch (role) {
+      case 'DOCTOR':
+        return '/doctor';
+      case 'LAB_STAFF':
+        return '/lab';
+      case 'PHARMACIST':
+        return '/pharmacy';
+      case 'SUPER_ADMIN':
+        return '/admin';
+      default:
+        return '/patient';
+    }
+  };
+
+  const handleSendSupabaseEmailOtp = async () => {
+    if (!sbEmail) {
+      setError('Please enter your email address for Supabase OTP verification.');
+      return;
+    }
+    setLoading(true);
+    setError(null);
+    setSuccessMsg(null);
+    try {
+      const { error: otpErr } = await signInWithSupabaseEmailOtp(sbEmail);
+      if (otpErr) throw otpErr;
+      setSbEmailOtpSent(true);
+      setSuccessMsg(`Supabase verification code sent to ${sbEmail}. Check your inbox and enter the 6-digit code.`);
+    } catch (err: any) {
+      setError(err.message || 'Failed to send Supabase OTP');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleSupabaseAuthSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLoading(true);
+    setError(null);
+    setSuccessMsg(null);
+
+    const expectedRole = mapTabToStakeholderRole();
+
+    try {
+      if (supabaseAction === 'SIGNUP') {
+        if (expectedRole === 'SUPER_ADMIN') {
+          throw new Error('Super Admin accounts cannot be created via public signup.');
+        }
+
+        const metadata: Record<string, any> = {
+          fullName: sbFullName,
+          mobileNumber: sbMobile,
+        };
+        if (expectedRole === 'PATIENT') {
+          metadata.abhaId = sbExtraField1 || undefined;
+        } else if (expectedRole === 'DOCTOR') {
+          metadata.medicalRegNo = sbExtraField1;
+          metadata.hospitalClinicName = sbExtraField2 || 'Apollo Hospitals';
+        } else if (expectedRole === 'LAB_STAFF') {
+          metadata.licenseNumber = sbExtraField1;
+          metadata.labName = sbExtraField2 || `${sbFullName} Diagnostic Lab`;
+        } else if (expectedRole === 'PHARMACIST') {
+          metadata.drugLicenseNumber = sbExtraField1;
+          metadata.pharmacyName = sbExtraField2 || `${sbFullName} Pharmacy`;
+        }
+
+        const { data, error: signUpErr } = await signUpRoleWithSupabase({
+          email: sbEmail,
+          password: sbPassword,
+          role: expectedRole,
+          metadata,
+        });
+        if (signUpErr) throw signUpErr;
+
+        if (!data.session?.access_token) {
+          setSuccessMsg(
+            `Supabase ${roleTab} account created! Please confirm your email via the link sent to ${sbEmail}, then sign in.`,
+          );
+          setSupabaseAction('SIGNIN');
+          return;
+        }
+
+        const res = await api.post('/auth/supabase/exchange', {
+          supabaseAccessToken: data.session.access_token,
+          expectedRole,
+          secondaryCode: expectedRole === 'DOCTOR' ? sbSecondaryCode : undefined,
+        });
+        localStorage.setItem('ehr_token', res.data.accessToken);
+        localStorage.setItem('ehr_user', JSON.stringify(res.data.user));
+        router.push(mapRoleToPath(expectedRole));
+        return;
+      }
+
+      // SIGNIN flow
+      let sbAccessToken: string | undefined;
+
+      if (expectedRole === 'PATIENT' && sbPatientOtpMode) {
+        const { data, error: verifyErr } = await verifySupabaseEmailOtp(sbEmail, sbEmailOtpCode);
+        if (verifyErr) throw verifyErr;
+        sbAccessToken = data.session?.access_token;
+      } else {
+        const { data, error: signInErr } = await signInRoleWithSupabasePassword(sbEmail, sbPassword);
+        if (signInErr) throw signInErr;
+        sbAccessToken = data.session?.access_token;
+      }
+
+      if (!sbAccessToken) {
+        throw new Error('Supabase did not return an active session token.');
+      }
+
+      const res = await api.post('/auth/supabase/exchange', {
+        supabaseAccessToken: sbAccessToken,
+        expectedRole,
+        secondaryCode:
+          expectedRole === 'DOCTOR' || expectedRole === 'SUPER_ADMIN' ? sbSecondaryCode : undefined,
+      });
+
+      localStorage.setItem('ehr_token', res.data.accessToken);
+      localStorage.setItem('ehr_user', JSON.stringify(res.data.user));
+      router.push(mapRoleToPath(expectedRole));
+    } catch (err: any) {
+      setError(err.response?.data?.message || err.message || 'Supabase authentication failed');
+    } finally {
+      setLoading(false);
+    }
+  };
+
   return (
     <div className="min-h-[calc(100vh-4rem)] flex items-center justify-center bg-slate-950 px-4 py-8">
       <div className="w-full max-w-2xl bg-slate-900 border border-slate-800 rounded-3xl p-6 sm:p-8 shadow-2xl">
@@ -214,6 +373,56 @@ export default function LoginPage() {
           })}
         </div>
 
+        {/* Auth Provider Switcher: Role ID vs Supabase Cloud Auth */}
+        <div className="grid grid-cols-2 gap-2 p-1 bg-slate-950 rounded-xl border border-slate-800 mb-4 text-xs">
+          <button
+            type="button"
+            onClick={() => {
+              setAuthMode('ROLE_ID');
+              setError(null);
+              setSuccessMsg(null);
+            }}
+            className={`py-2 px-3 rounded-lg font-semibold flex items-center justify-center gap-1.5 transition-all ${
+              authMode === 'ROLE_ID'
+                ? 'bg-slate-800 text-white border border-slate-700'
+                : 'text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            <KeyRound className="w-3.5 h-3.5 text-sky-400" />
+            <span>Role ID / Credentials</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setAuthMode('SUPABASE');
+              setError(null);
+              setSuccessMsg(null);
+              if (roleTab === 'ADMIN') {
+                setSupabaseAction('SIGNIN');
+                setSbSecondaryCode('999888');
+              } else if (roleTab === 'DOCTOR') {
+                setSbSecondaryCode('246810');
+              }
+            }}
+            className={`py-2 px-3 rounded-lg font-semibold flex items-center justify-center gap-1.5 transition-all ${
+              authMode === 'SUPABASE'
+                ? 'bg-emerald-950/70 text-emerald-300 border border-emerald-700/80'
+                : 'text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            <Cloud className="w-3.5 h-3.5 text-emerald-400" />
+            <span>Supabase Cloud Auth</span>
+          </button>
+        </div>
+
+        {/* Success / Info message */}
+        {successMsg && (
+          <div className="mb-4 p-3 rounded-xl bg-emerald-950/60 border border-emerald-800 text-emerald-300 text-xs flex items-center space-x-2">
+            <Check className="w-4 h-4 shrink-0" />
+            <span>{successMsg}</span>
+          </div>
+        )}
+
         {/* Error message */}
         {error && (
           <div className="mb-4 p-3 rounded-xl bg-rose-950/60 border border-rose-800 text-rose-300 text-xs flex items-center space-x-2">
@@ -222,8 +431,250 @@ export default function LoginPage() {
           </div>
         )}
 
+        {/* SUPABASE ROLE-BASED AUTHENTICATION PANEL */}
+        {authMode === 'SUPABASE' && (
+          <form onSubmit={handleSupabaseAuthSubmit} className="space-y-4 text-xs mb-4">
+            <div className="p-3 bg-emerald-950/40 border border-emerald-800/60 rounded-xl text-emerald-200 flex items-center justify-between gap-2">
+              <div>
+                <div className="font-semibold text-xs text-emerald-300 flex items-center gap-1.5">
+                  <Cloud className="w-3.5 h-3.5" />
+                  Supabase Auth · {roleTab} Protocol
+                </div>
+                <p className="text-[11px] text-emerald-200/80 mt-0.5">
+                  {roleTab === 'PATIENT'
+                    ? 'Passwordless Supabase Email OTP or Email + Password with patient RLS.'
+                    : roleTab === 'DOCTOR'
+                    ? 'Supabase Auth + Medical Council Reg verification + 2FA PIN.'
+                    : roleTab === 'LAB'
+                    ? 'Supabase Auth + Diagnostic Facility NABL Accreditation gate.'
+                    : roleTab === 'PHARMACY'
+                    ? 'Supabase Auth + Retail Drug License verification gate.'
+                    : 'Supabase Master Auth + 6-digit Governance MFA Code.'}
+                </p>
+              </div>
+              {roleTab !== 'ADMIN' && (
+                <div className="flex bg-slate-950 p-0.5 rounded-lg border border-slate-800 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setSupabaseAction('SIGNIN')}
+                    className={`px-2.5 py-1 rounded text-[11px] font-semibold ${
+                      supabaseAction === 'SIGNIN' ? 'bg-emerald-600 text-white' : 'text-slate-400'
+                    }`}
+                  >
+                    Sign In
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSupabaseAction('SIGNUP')}
+                    className={`px-2.5 py-1 rounded text-[11px] font-semibold flex items-center gap-1 ${
+                      supabaseAction === 'SIGNUP' ? 'bg-emerald-600 text-white' : 'text-slate-400'
+                    }`}
+                  >
+                    <UserPlus className="w-3 h-3" />
+                    Register
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {supabaseAction === 'SIGNUP' && roleTab !== 'ADMIN' && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-slate-300 font-medium mb-1">Full Name</label>
+                  <input
+                    type="text"
+                    required
+                    value={sbFullName}
+                    onChange={(e) => setSbFullName(e.target.value)}
+                    placeholder="Dr. / Patient / Owner Name"
+                    className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-slate-300 font-medium mb-1">Mobile Number</label>
+                  <input
+                    type="text"
+                    required
+                    value={sbMobile}
+                    onChange={(e) => setSbMobile(e.target.value)}
+                    placeholder="+91-9876543210"
+                    className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white font-mono"
+                  />
+                </div>
+              </div>
+            )}
+
+            <div>
+              <label className="block text-slate-300 font-medium mb-1">Registered Email Address</label>
+              <input
+                type="email"
+                required
+                value={sbEmail}
+                onChange={(e) => setSbEmail(e.target.value)}
+                placeholder={
+                  roleTab === 'PATIENT'
+                    ? 'patient@example.com'
+                    : roleTab === 'DOCTOR'
+                    ? 'doctor@hospital.com'
+                    : roleTab === 'LAB'
+                    ? 'pathologist@lab.com'
+                    : roleTab === 'PHARMACY'
+                    ? 'pharmacist@medplus.com'
+                    : 'admin@healthcare.gov'
+                }
+                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white"
+              />
+            </div>
+
+            {roleTab === 'PATIENT' && supabaseAction === 'SIGNIN' && (
+              <div className="flex items-center justify-between text-[11px] text-slate-400">
+                <span>Auth Method:</span>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setSbPatientOtpMode(true)}
+                    className={`px-2 py-0.5 rounded border ${
+                      sbPatientOtpMode
+                        ? 'bg-emerald-950 border-emerald-700 text-emerald-300'
+                        : 'bg-slate-950 border-slate-800'
+                    }`}
+                  >
+                    Email OTP
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSbPatientOtpMode(false)}
+                    className={`px-2 py-0.5 rounded border ${
+                      !sbPatientOtpMode
+                        ? 'bg-emerald-950 border-emerald-700 text-emerald-300'
+                        : 'bg-slate-950 border-slate-800'
+                    }`}
+                  >
+                    Email + Password
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {roleTab === 'PATIENT' && supabaseAction === 'SIGNIN' && sbPatientOtpMode ? (
+              <div>
+                <div className="flex justify-between items-center mb-1">
+                  <label className="text-slate-300 font-medium">Supabase Email OTP Code</label>
+                  <button
+                    type="button"
+                    onClick={handleSendSupabaseEmailOtp}
+                    className="text-emerald-400 hover:underline font-medium"
+                  >
+                    {sbEmailOtpSent ? 'Resend OTP' : 'Send Supabase OTP'}
+                  </button>
+                </div>
+                <input
+                  type="text"
+                  required
+                  value={sbEmailOtpCode}
+                  onChange={(e) => setSbEmailOtpCode(e.target.value)}
+                  placeholder="Enter 6-digit code from email"
+                  className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white font-mono tracking-widest"
+                />
+              </div>
+            ) : (
+              <div>
+                <label className="block text-slate-300 font-medium mb-1">Supabase Password</label>
+                <input
+                  type="password"
+                  required
+                  minLength={6}
+                  value={sbPassword}
+                  onChange={(e) => setSbPassword(e.target.value)}
+                  placeholder="Minimum 6 characters"
+                  className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white"
+                />
+              </div>
+            )}
+
+            {supabaseAction === 'SIGNUP' && roleTab !== 'ADMIN' && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-slate-300 font-medium mb-1">
+                    {roleTab === 'PATIENT'
+                      ? 'ABHA ID (Optional)'
+                      : roleTab === 'DOCTOR'
+                      ? 'Medical Council Reg No'
+                      : roleTab === 'LAB'
+                      ? 'NABL / Lab License No'
+                      : 'Drug License No (20B/21B)'}
+                  </label>
+                  <input
+                    type="text"
+                    required={roleTab !== 'PATIENT'}
+                    value={sbExtraField1}
+                    onChange={(e) => setSbExtraField1(e.target.value)}
+                    placeholder={
+                      roleTab === 'PATIENT'
+                        ? '91-XXXX-XXXX-XXXX'
+                        : roleTab === 'DOCTOR'
+                        ? 'MCI-DEL-XXXXX'
+                        : roleTab === 'LAB'
+                        ? 'NABL-DL-XXXX'
+                        : 'DL-20B-XXXXX'
+                    }
+                    className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white font-mono"
+                  />
+                </div>
+                {roleTab !== 'PATIENT' && (
+                  <div>
+                    <label className="block text-slate-300 font-medium mb-1">
+                      {roleTab === 'DOCTOR'
+                        ? 'Hospital / Clinic Name'
+                        : roleTab === 'LAB'
+                        ? 'Laboratory Name'
+                        : 'Pharmacy Store Name'}
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={sbExtraField2}
+                      onChange={(e) => setSbExtraField2(e.target.value)}
+                      placeholder="Facility Name"
+                      className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white"
+                    />
+                  </div>
+                )}
+              </div>
+            )}
+
+            {(roleTab === 'DOCTOR' || roleTab === 'ADMIN') && (
+              <div>
+                <label className="block text-slate-300 font-medium mb-1">
+                  {roleTab === 'DOCTOR' ? '2FA Doctor Security PIN' : 'Hardware MFA Security Code'}
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={sbSecondaryCode}
+                  onChange={(e) => setSbSecondaryCode(e.target.value)}
+                  placeholder={roleTab === 'DOCTOR' ? '246810' : '999888'}
+                  className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white font-mono tracking-widest"
+                />
+              </div>
+            )}
+
+            <button
+              type="submit"
+              disabled={loading}
+              className="w-full py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white font-semibold rounded-xl text-xs transition-all shadow-lg shadow-emerald-600/20"
+            >
+              {loading
+                ? 'Authenticating with Supabase...'
+                : supabaseAction === 'SIGNUP'
+                ? `Register ${roleTab} via Supabase Auth`
+                : `Sign In as ${roleTab} via Supabase Auth`}
+            </button>
+          </form>
+        )}
+
         {/* 1. PATIENT AUTHENTICATION */}
-        {roleTab === 'PATIENT' && (
+        {authMode === 'ROLE_ID' && roleTab === 'PATIENT' && (
           <form onSubmit={handlePatientSubmit} className="space-y-4 text-xs">
             <div className="p-3 bg-sky-950/40 border border-sky-800/60 rounded-xl text-sky-300">
               <div className="font-semibold text-xs mb-1 flex items-center gap-1.5">
@@ -305,7 +756,7 @@ export default function LoginPage() {
         )}
 
         {/* 2. DOCTOR AUTHENTICATION */}
-        {roleTab === 'DOCTOR' && (
+        {authMode === 'ROLE_ID' && roleTab === 'DOCTOR' && (
           <form onSubmit={handleDoctorSubmit} className="space-y-4 text-xs">
             <div className="p-3 bg-teal-950/40 border border-teal-800/60 rounded-xl text-teal-300">
               <div className="font-semibold text-xs mb-1 flex items-center gap-1.5">
@@ -381,7 +832,7 @@ export default function LoginPage() {
         )}
 
         {/* 3. LAB AUTHENTICATION */}
-        {roleTab === 'LAB' && (
+        {authMode === 'ROLE_ID' && roleTab === 'LAB' && (
           <form onSubmit={handleLabSubmit} className="space-y-4 text-xs">
             <div className="p-3 bg-indigo-950/40 border border-indigo-800/60 rounded-xl text-indigo-300">
               <div className="font-semibold text-xs mb-1 flex items-center gap-1.5">
@@ -446,7 +897,7 @@ export default function LoginPage() {
         )}
 
         {/* 4. PHARMACY AUTHENTICATION */}
-        {roleTab === 'PHARMACY' && (
+        {authMode === 'ROLE_ID' && roleTab === 'PHARMACY' && (
           <form onSubmit={handlePharmacySubmit} className="space-y-4 text-xs">
             <div className="p-3 bg-amber-950/40 border border-amber-800/60 rounded-xl text-amber-300">
               <div className="font-semibold text-xs mb-1 flex items-center gap-1.5">
@@ -511,7 +962,7 @@ export default function LoginPage() {
         )}
 
         {/* 5. ADMIN AUTHENTICATION */}
-        {roleTab === 'ADMIN' && (
+        {authMode === 'ROLE_ID' && roleTab === 'ADMIN' && (
           <form onSubmit={handleAdminSubmit} className="space-y-4 text-xs">
             <div className="p-3 bg-purple-950/40 border border-purple-800/60 rounded-xl text-purple-300">
               <div className="font-semibold text-xs mb-1 flex items-center gap-1.5">

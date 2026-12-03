@@ -57,6 +57,21 @@ export class AuthController {
     return this.authService.loginAdminWithMfa(body);
   }
 
+  /**
+   * 6. Supabase Auth Token Exchange (Verifies Supabase JWT & enforces role-specific RBAC/2FA/MFA)
+   */
+  @Post('supabase/exchange')
+  async supabaseExchange(
+    @Body()
+    body: {
+      supabaseAccessToken: string;
+      expectedRole?: string;
+      secondaryCode?: string;
+    },
+  ) {
+    return this.authService.exchangeSupabaseToken(body);
+  }
+
   // --- REGISTRATIONS ---
 
   @Post('register/patient')
